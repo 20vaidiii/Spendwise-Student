@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #7AACEB;
+  --color-secondary: #C6EBFD;
+  --color-mint: #E0FFFA;
+  --color-pink: #EF99B4;
+  --color-peach: #FCE2DA;
+
+  --color-text: #374151;
+  --color-muted: #6B7280;
+  --color-success: #6FCF97;
+  --color-warning: #F2C94C;
+  --color-danger: #EB5757;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  font-family: "Poppins", sans-serif;
+  color: #374151;
+
+  background: linear-gradient(
+    135deg,
+    #FCE2DA 0%,
+    #E0FFFA 50%,
+    #C6EBFD 100%
+  );
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* Smooth transitions */
+
+button,
+a,
+input,
+textarea,
+select {
+  transition: all 0.2s ease;
+}
+
+/* Custom scrollbar */
+
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F8FAFC;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #C6EBFD;
+  border-radius: 20px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #7AACEB;
+}
+
+/* Mobile foundation */
+
+@media (max-width: 768px) {
+  body {
+    overflow-x: hidden;
+  }
+}
