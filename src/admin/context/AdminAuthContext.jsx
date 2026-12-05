@@ -26,10 +26,26 @@ export const AdminAuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   // ==========================================
-  // CLEAR ADMIN SESSION
+  // SAVE / CLEAR ADMIN SESSION
   // ==========================================
 
+  const saveAdminSession = (token, adminData) => {
+    localStorage.setItem(ADMIN_TOKEN_KEY, token);
+    sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+
+    localStorage.setItem(
+      ADMIN_SESSION_KEY,
+      JSON.stringify(adminData)
+    );
+    sessionStorage.setItem(
+      ADMIN_SESSION_KEY,
+      JSON.stringify(adminData)
+    );
+  };
+
   const clearAdminSession = () => {
+    localStorage.removeItem(ADMIN_TOKEN_KEY);
+    localStorage.removeItem(ADMIN_SESSION_KEY);
     sessionStorage.removeItem(ADMIN_TOKEN_KEY);
     sessionStorage.removeItem(ADMIN_SESSION_KEY);
     setAdmin(null);
@@ -43,13 +59,41 @@ export const AdminAuthProvider = ({ children }) => {
     let isMounted = true;
 
     const restoreAdminSession = async () => {
-      const token = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+      const token =
+        sessionStorage.getItem(ADMIN_TOKEN_KEY) ||
+        localStorage.getItem(ADMIN_TOKEN_KEY);
+      const savedAdminRaw =
+        sessionStorage.getItem(ADMIN_SESSION_KEY) ||
+        localStorage.getItem(ADMIN_SESSION_KEY);
 
       if (!token) {
         if (isMounted) {
           setLoading(false);
         }
         return;
+      }
+
+      // Sync persisted token/profile into sessionStorage for admin pages
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+
+      let parsedAdmin = null;
+      if (savedAdminRaw) {
+        try {
+          parsedAdmin = JSON.parse(savedAdminRaw);
+        } catch {
+          parsedAdmin = null;
+        }
+      }
+
+      if (parsedAdmin?.id && parsedAdmin?.role === "admin") {
+        sessionStorage.setItem(
+          ADMIN_SESSION_KEY,
+          JSON.stringify(parsedAdmin)
+        );
+        if (isMounted) {
+          setAdmin(parsedAdmin);
+          setLoading(false);
+        }
       }
 
       try {
@@ -60,21 +104,37 @@ export const AdminAuthProvider = ({ children }) => {
           },
         });
 
-        const data = await response.json();
+        const currentToken =
+          sessionStorage.getItem(ADMIN_TOKEN_KEY) ||
+          localStorage.getItem(ADMIN_TOKEN_KEY);
+        if (currentToken !== token) {
+          return;
+        }
 
-        if (!response.ok || !data.success || !data.admin) {
+        if (
+          response.status === 401 ||
+          response.status === 403 ||
+          response.status === 404
+        ) {
           if (isMounted) {
             clearAdminSession();
           }
           return;
         }
 
+        if (!response.ok) {
+          return;
+        }
+
+        const data = await response.json().catch(() => null);
+
+        if (!data || !data.success || !data.admin) {
+          return;
+        }
+
         const adminId = data.admin.id || data.admin._id;
 
         if (!adminId) {
-          if (isMounted) {
-            clearAdminSession();
-          }
           return;
         }
 
@@ -85,18 +145,13 @@ export const AdminAuthProvider = ({ children }) => {
           role: "admin",
         };
 
-        if (isMounted) {
-          sessionStorage.setItem(
-            ADMIN_SESSION_KEY,
-            JSON.stringify(verifiedAdmin)
-          );
+        saveAdminSession(token, verifiedAdmin);
 
+        if (isMounted) {
           setAdmin(verifiedAdmin);
         }
       } catch (error) {
         console.error("Admin session restoration failed:", error);
-
-        // Keep the token if the server is temporarily unavailable.
       } finally {
         if (isMounted) {
           setLoading(false);
@@ -165,12 +220,7 @@ export const AdminAuthProvider = ({ children }) => {
         role: "admin",
       };
 
-      sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
-
-      sessionStorage.setItem(
-        ADMIN_SESSION_KEY,
-        JSON.stringify(loggedInAdmin)
-      );
+      saveAdminSession(data.token, loggedInAdmin);
 
       setAdmin(loggedInAdmin);
       setLoading(false);
@@ -220,7 +270,9 @@ export const AdminAuthProvider = ({ children }) => {
       };
     }
 
-    const token = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+    const token =
+      sessionStorage.getItem(ADMIN_TOKEN_KEY) ||
+      localStorage.getItem(ADMIN_TOKEN_KEY);
 
     if (!token) {
       return {
@@ -252,6 +304,10 @@ export const AdminAuthProvider = ({ children }) => {
           success: false,
           message: data.message || "Password change failed.",
         };
+      }
+
+      if (data.token && admin) {
+        saveAdminSession(data.token, admin);
       }
 
       return {

@@ -11,11 +11,13 @@ import {
 
 import MainLayout from "./layouts/MainLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
+import { useAuth } from "./context/AuthContext";
 
 /* ADMIN LAYOUT + PROTECTION */
 
 import AdminLayout from "./admin/layouts/AdminLayout";
 import AdminProtectedRoute from "./admin/components/AdminProtectedRoute";
+import { useAdminAuth } from "./admin/context/AdminAuthContext";
 
 /* LAZY USER PAGES */
 
@@ -64,6 +66,51 @@ const RouteLoader = () => (
   </div>
 );
 
+const HomeRedirect = () => {
+  const { user, loading: authLoading } = useAuth();
+  const { admin, loading: adminLoading } = useAdminAuth();
+
+  if (authLoading || adminLoading) {
+    return <RouteLoader />;
+  }
+
+  if (user) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  if (admin) {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
+
+  return <Navigate to="/login" replace />;
+};
+
+const PublicAuthRoute = ({ children, adminOnly = false }) => {
+  const { user, loading: authLoading } = useAuth();
+  const { admin, loading: adminLoading } = useAdminAuth();
+
+  if (authLoading || adminLoading) {
+    return <RouteLoader />;
+  }
+
+  if (adminOnly) {
+    if (admin) {
+      return <Navigate to="/admin/dashboard" replace />;
+    }
+    return children;
+  }
+
+  if (user) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  if (admin) {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
+
+  return children;
+};
+
 const App = () => {
   return (
     <HashRouter>
@@ -74,19 +121,33 @@ const App = () => {
 
           <Route
             path="/"
-            element={<Navigate to="/login" replace />}
+            element={<HomeRedirect />}
           />
 
           {/* PUBLIC ROUTES */}
 
-          <Route path="/login" element={<Login />} />
+          <Route
+            path="/login"
+            element={
+              <PublicAuthRoute>
+                <Login />
+              </PublicAuthRoute>
+            }
+          />
 
           <Route
             path="/forgot-password"
             element={<ForgotPassword />}
           />
 
-          <Route path="/register" element={<Register />} />
+          <Route
+            path="/register"
+            element={
+              <PublicAuthRoute>
+                <Register />
+              </PublicAuthRoute>
+            }
+          />
 
           <Route path="/contact" element={<Contact />} />
 
@@ -151,7 +212,11 @@ const App = () => {
 
           <Route
             path="/admin/login"
-            element={<AdminLogin />}
+            element={
+              <PublicAuthRoute adminOnly>
+                <AdminLogin />
+              </PublicAuthRoute>
+            }
           />
 
           {/* PROTECTED ADMIN AREA */}
@@ -197,7 +262,7 @@ const App = () => {
 
           <Route
             path="*"
-            element={<Navigate to="/login" replace />}
+            element={<HomeRedirect />}
           />
 
         </Routes>

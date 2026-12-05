@@ -83,18 +83,44 @@ export const AuthProvider = ({ children }) => {
 
       if (!savedToken || !savedUser) {
         clearSession();
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
         return;
       }
 
+      let parsedUser = null;
+
       try {
-        const parsedUser = JSON.parse(savedUser);
-
-        if (!parsedUser?.id || !parsedUser?.email) {
-          clearSession();
-          return;
+        parsedUser = JSON.parse(savedUser);
+      } catch {
+        clearSession();
+        if (!cancelled) {
+          setLoading(false);
         }
+        return;
+      }
 
+      if (!parsedUser?.id || !parsedUser?.email) {
+        clearSession();
+        if (!cancelled) {
+          setLoading(false);
+        }
+        return;
+      }
+
+      // Immediately restore cached session so refreshes or network hiccups never log out
+      if (!cancelled) {
+        setUser({
+          ...parsedUser,
+          id: String(parsedUser.id),
+          profileImage: parsedUser.profileImage || "",
+          role: "student",
+        });
+        setLoading(false);
+      }
+
+      try {
         const response = await fetch(
           `${API_URL}/user/financial-data`,
           {
@@ -105,33 +131,51 @@ export const AuthProvider = ({ children }) => {
           }
         );
 
-        const data = await response.json();
-
-        if (!response.ok || data.success === false) {
-          clearSession();
+        if (localStorage.getItem(TOKEN_KEY) !== savedToken) {
           return;
         }
 
-        if (!cancelled) {
-          setUser({
+        // Only clear session when the backend explicitly rejects the token or account
+        if (
+          response.status === 401 ||
+          response.status === 403 ||
+          response.status === 404
+        ) {
+          if (!cancelled) {
+            clearSession();
+          }
+          return;
+        }
+
+        if (!response.ok) {
+          return;
+        }
+
+        const data = await response.json().catch(() => null);
+
+        if (!data || data.success === false) {
+          return;
+        }
+
+        if (!cancelled && data.user) {
+          const syncedUser = {
             ...parsedUser,
-            ...(data.user || {}),
-            id: String(data.user?.id || parsedUser.id),
+            ...data.user,
+            id: String(data.user.id || parsedUser.id),
             profileImage:
-              data.user?.profileImage || parsedUser.profileImage || "",
+              data.user.profileImage || parsedUser.profileImage || "",
             role: "student",
-          });
+          };
+
+          localStorage.setItem(
+            CURRENT_USER_KEY,
+            JSON.stringify(syncedUser)
+          );
+          setUser(syncedUser);
         }
       } catch (error) {
-        console.error("Session restoration failed:", error);
-
-        if (!cancelled) {
-          clearSession();
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        // Keep saved session if server is cold-starting or network is temporarily offline
+        console.error("Session restoration sync failed:", error);
       }
     };
 

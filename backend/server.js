@@ -277,7 +277,7 @@ app.post("/api/auth/register", async (req, res) => {
     const token = jwt.sign(
       { userId: user._id },
       process.env.JWT_SECRET,
-      { expiresIn: "7d" }
+      { expiresIn: "90d" }
     );
 
     // Send welcome email without blocking registration
@@ -360,7 +360,7 @@ app.post("/api/auth/login", async (req, res) => {
     const token = jwt.sign(
       { userId: user._id },
       process.env.JWT_SECRET,
-      { expiresIn: "7d" }
+      { expiresIn: "90d" }
     );
 
     return res.status(200).json({
@@ -478,7 +478,7 @@ app.post("/api/auth/google", async (req, res) => {
     const token = jwt.sign(
       { userId: user._id },
       process.env.JWT_SECRET,
-      { expiresIn: "7d" }
+      { expiresIn: "90d" }
     );
 
     return res.status(200).json({
@@ -2078,7 +2078,7 @@ app.post("/api/admin/login", async (req, res) => {
       },
       process.env.JWT_SECRET,
       {
-        expiresIn: "7d",
+        expiresIn: "90d",
       }
     );
 
@@ -2174,7 +2174,7 @@ app.put(
         },
         process.env.JWT_SECRET,
         {
-          expiresIn: "7d",
+          expiresIn: "90d",
         }
       );
 
