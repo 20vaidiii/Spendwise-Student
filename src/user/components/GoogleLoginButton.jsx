@@ -77,6 +77,11 @@ const GoogleLoginButton = ({ onSuccess, onError }) => {
 
       buttonRef.current.innerHTML = "";
 
+      const buttonWidth = Math.min(
+        280,
+        Math.max(220, window.innerWidth - 96)
+      );
+
       window.google.accounts.id.renderButton(buttonRef.current, {
         type: "standard",
         theme: "outline",
@@ -84,7 +89,7 @@ const GoogleLoginButton = ({ onSuccess, onError }) => {
         text: "continue_with",
         shape: "pill",
         logo_alignment: "center",
-        width: 260,
+        width: buttonWidth,
       });
     };
 
@@ -129,10 +134,10 @@ const GoogleLoginButton = ({ onSuccess, onError }) => {
   }, []);
 
   return (
-    <div className="w-full flex justify-center items-center mb-5">
+    <div className="w-full max-w-full flex justify-center items-center mb-5 overflow-hidden">
       <div
         ref={buttonRef}
-        className="flex justify-center items-center"
+        className="flex max-w-full justify-center items-center"
       />
     </div>
   );

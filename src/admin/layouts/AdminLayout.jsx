@@ -8,7 +8,7 @@ const AdminLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#F8FBFF] via-[#FFF9FC] to-[#F3FFFC]">
+    <div className="min-h-dvh overflow-x-clip bg-gradient-to-br from-[#F8FBFF] via-[#FFF9FC] to-[#F3FFFC]">
       
       {/* ADMIN SIDEBAR */}
       <AdminSidebar

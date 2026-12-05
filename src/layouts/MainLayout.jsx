@@ -17,7 +17,7 @@ const MainLayout = () => {
   };
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-dvh overflow-x-clip">
 
       <Sidebar
         isOpen={sidebarOpen}

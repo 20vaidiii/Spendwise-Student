@@ -28,9 +28,6 @@ import {
   Bar,
 } from "recharts";
 
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
-
 import { useExpenses } from "../../context/ExpenseContext";
 
 const TIME_ZONE = "Asia/Kolkata";
@@ -267,6 +264,10 @@ const Reports = () => {
   // Generate PDF monthly report - Direct Download.
   const downloadMonthlyReport = async () => {
     try {
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+      ]);
       const doc = new jsPDF();
 
       const monthName = new Date(

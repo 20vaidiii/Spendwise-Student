@@ -238,7 +238,7 @@ const AdminSidebar = ({ isOpen, onClose }) => {
                 stiffness: 280,
                 damping: 28,
               }}
-              className="fixed inset-y-0 left-0 z-[70] w-[285px] bg-gradient-to-b from-[#4268a5] via-[#466fab] to-[#3361ab] shadow-2xl lg:hidden"
+              className="fixed inset-y-0 left-0 z-[70] h-dvh w-[min(285px,85vw)] bg-gradient-to-b from-[#4268a5] via-[#466fab] to-[#3361ab] shadow-2xl lg:hidden"
             >
               {sidebarContent}
             </motion.aside>

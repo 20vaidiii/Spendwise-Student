@@ -407,8 +407,8 @@ const Sidebar = ({ isOpen, onClose }) => {
                 inset-y-0
                 left-0
                 z-[70]
-                h-screen
-                w-[285px]
+                h-dvh
+                w-[min(285px,85vw)]
                 overflow-y-auto
                 overscroll-contain
                 border-r

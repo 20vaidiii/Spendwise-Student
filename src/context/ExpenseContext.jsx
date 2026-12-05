@@ -297,9 +297,10 @@ export const ExpenseProvider = ({ children }) => {
           );
         }
 
-        const financialResponse = await expenseRequest(
-          "/user/financial-data"
-        );
+        const [financialResponse, expenseResponse] = await Promise.all([
+          expenseRequest("/user/financial-data"),
+          expenseRequest("/expenses"),
+        ]);
 
         if (cancelled) return;
 
@@ -358,10 +359,6 @@ export const ExpenseProvider = ({ children }) => {
         setLastActivityDate(
           finalFinancialData.lastActivityDate
         );
-
-        const expenseResponse = await expenseRequest("/expenses");
-
-        if (cancelled) return;
 
         const serverExpenses = Array.isArray(
           expenseResponse.expenses

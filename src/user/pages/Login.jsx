@@ -120,7 +120,7 @@ const Login = () => {
   };
 
   return (
-    <div className="relative min-h-screen w-full bg-gradient-to-br from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] flex items-center justify-center px-4 py-8 overflow-hidden">
+    <div className="relative min-h-dvh w-full bg-gradient-to-br from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] flex items-center justify-center px-4 py-6 sm:py-8 overflow-hidden">
 
       {/* BACKGROUND DECORATIONS */}
 
@@ -168,9 +168,9 @@ const Login = () => {
         initial={{ opacity: 0, y: 40, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.7, ease: "easeOut" }}
-        className="relative z-10 w-full max-w-5xl min-h-[620px] bg-white/80 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden border border-white/70"
+        className="relative z-10 w-full max-w-5xl md:min-h-[620px] bg-white/80 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden border border-white/70"
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 min-h-[620px]">
+        <div className="grid grid-cols-1 md:grid-cols-2 md:min-h-[620px]">
 
           {/* LEFT SIDE */}
 

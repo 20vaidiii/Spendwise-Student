@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
 import {
@@ -33,8 +33,11 @@ import {
 
 import { useExpenses } from "../../context/ExpenseContext";
 import { useAuth } from "../../context/AuthContext";
-import ReceiptScanner from "../../components/receipt/ReceiptScanner";
 import VoiceExpenseInput from "../../components/voice/VoiceExpenseInput";
+
+const ReceiptScanner = lazy(() =>
+  import("../../components/receipt/ReceiptScanner")
+);
 
 import {
   saveReceipt,
@@ -723,7 +726,7 @@ const Expenses = () => {
               setFormError("");
               setSuccessMessage("");
             }}
-            className="flex items-center justify-center gap-2 rounded-xl bg-[#7AACEB] px-6 py-3 font-semibold text-white shadow-md transition hover:bg-[#6399E0]"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#7AACEB] px-6 py-3 font-semibold text-white shadow-md transition hover:bg-[#6399E0] md:w-auto"
           >
             {showForm ? <FaTimes /> : <FaPlus />}
             {showForm ? "Close Form" : "Add Expense"}
@@ -784,7 +787,7 @@ const Expenses = () => {
           <button
             type="button"
             onClick={() => setShowScanner(!showScanner)}
-            className="flex items-center gap-2 rounded-xl bg-[#7AACEB] px-5 py-3 font-semibold text-white transition hover:bg-[#6399E0]"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#7AACEB] px-5 py-3 font-semibold text-white transition hover:bg-[#6399E0] sm:w-auto"
           >
             {showScanner ? <FaTimes /> : <FaCloudUploadAlt />}
             {showScanner ? "Close Scanner" : "Scan Receipt"}
@@ -800,10 +803,18 @@ const Expenses = () => {
               exit={{ opacity: 0, y: -10 }}
               className="mb-8"
             >
-              <ReceiptScanner
-                onExtract={handleReceiptExtract}
-                onClose={() => setShowScanner(false)}
-              />
+              <Suspense
+                fallback={
+                  <div className="rounded-2xl border border-[#DCEBFF] bg-white p-6 text-center text-sm font-medium text-gray-500">
+                    Loading receipt scanner...
+                  </div>
+                }
+              >
+                <ReceiptScanner
+                  onExtract={handleReceiptExtract}
+                  onClose={() => setShowScanner(false)}
+                />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>
@@ -947,7 +958,7 @@ const Expenses = () => {
                     <button
                       type="submit"
                       disabled={isSaving}
-                      className="flex items-center gap-2 rounded-xl bg-[#7AACEB] px-6 py-3 font-semibold text-white transition hover:bg-[#6399E0] disabled:cursor-not-allowed disabled:opacity-60"
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#7AACEB] px-6 py-3 font-semibold text-white transition hover:bg-[#6399E0] disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none"
                     >
                       {editingExpenseId ? <FaSave /> : <FaPlus />}
                       {isSaving
@@ -964,7 +975,7 @@ const Expenses = () => {
                         resetForm();
                         setShowForm(false);
                       }}
-                      className="rounded-xl border border-gray-200 px-6 py-3 font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60"
+                      className="flex-1 rounded-xl border border-gray-200 px-6 py-3 font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60 sm:flex-none"
                     >
                       Cancel
                     </button>

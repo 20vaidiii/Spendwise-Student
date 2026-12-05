@@ -1,7 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { recognize } from "tesseract.js";
 
 import {
   FaCloudUploadAlt,
@@ -226,6 +225,7 @@ const ReceiptScanner = ({ onExtract, onClose }) => {
     setLoading(true);
 
     try {
+      const { recognize } = await import("tesseract.js");
       const result = await recognize(file, "eng", {
         logger: (message) => {
           if (message.status === "recognizing text") {

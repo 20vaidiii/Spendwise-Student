@@ -159,7 +159,7 @@ const AIChat = () => {
 
           {/* CHAT MESSAGES */}
 
-          <div className="h-[450px] space-y-6 overflow-y-auto bg-[#F8FBFF] p-4 sm:h-[540px] sm:p-7">
+          <div className="h-[calc(100dvh-310px)] min-h-[320px] max-h-[540px] space-y-5 overflow-y-auto bg-[#F8FBFF] p-3.5 sm:space-y-6 sm:p-7">
 
             {messages.length === 0 ? (
               <div className="flex min-h-full flex-col items-center justify-center px-2 py-6 text-center">

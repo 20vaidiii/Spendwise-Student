@@ -388,7 +388,7 @@ const Dashboard = () => {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-7xl py-6">
+    <div className="mx-auto w-full max-w-7xl py-4 sm:py-6">
 
       {/* =================================================
           HERO
@@ -398,7 +398,7 @@ const Dashboard = () => {
         initial={{ opacity: 0, y: 25 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6 }}
-        className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-[#7AACEB] via-[#9D8FE8] to-[#EF99B4] p-6 text-white shadow-xl sm:p-8"
+        className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#7AACEB] via-[#9D8FE8] to-[#EF99B4] p-5 text-white shadow-xl sm:rounded-[32px] sm:p-8"
       >
         <motion.div
           animate={{
@@ -454,44 +454,44 @@ const Dashboard = () => {
             </motion.div>
           </div>
 
-          <div className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="mt-6 grid grid-cols-2 gap-2.5 sm:mt-7 sm:grid-cols-4 sm:gap-3">
 
-            <div className="rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur-md">
+            <div className="min-w-0 rounded-2xl border border-white/20 bg-white/10 p-3 backdrop-blur-md sm:p-4">
               <p className="text-[10px] uppercase tracking-wider text-white/60">
                 Income
               </p>
 
-              <p className="mt-1 text-lg font-extrabold">
+              <p className="mt-1 break-words text-base font-extrabold sm:text-lg">
                 {formatCurrency(monthlyIncome)}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur-md">
+            <div className="min-w-0 rounded-2xl border border-white/20 bg-white/10 p-3 backdrop-blur-md sm:p-4">
               <p className="text-[10px] uppercase tracking-wider text-white/60">
                 Spent
               </p>
 
-              <p className="mt-1 text-lg font-extrabold">
+              <p className="mt-1 break-words text-base font-extrabold sm:text-lg">
                 {formatCurrency(totalExpenses)}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur-md">
+            <div className="min-w-0 rounded-2xl border border-white/20 bg-white/10 p-3 backdrop-blur-md sm:p-4">
               <p className="text-[10px] uppercase tracking-wider text-white/60">
                 Savings
               </p>
 
-              <p className="mt-1 text-lg font-extrabold">
+              <p className="mt-1 break-words text-base font-extrabold sm:text-lg">
                 {formatCurrency(currentSavings)}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur-md">
+            <div className="min-w-0 rounded-2xl border border-white/20 bg-white/10 p-3 backdrop-blur-md sm:p-4">
               <p className="text-[10px] uppercase tracking-wider text-white/60">
                 Score
               </p>
 
-              <p className="mt-1 text-lg font-extrabold">
+              <p className="mt-1 break-words text-base font-extrabold sm:text-lg">
                 {Math.round(safeSpendingScore)}/100
               </p>
             </div>
@@ -598,7 +598,7 @@ const Dashboard = () => {
 
           </div>
 
-          <div className="mt-6 h-[280px] w-full">
+          <div className="mt-5 h-[230px] w-full sm:mt-6 sm:h-[280px]">
 
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
