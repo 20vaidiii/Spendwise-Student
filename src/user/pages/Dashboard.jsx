@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 
@@ -37,8 +38,6 @@ const Dashboard = () => {
     monthlyIncome = 0,
     totalExpenses = 0,
     currentSavings = 0,
-    remainingBudget = 0,
-    budgetPercentage = 0,
     savingsPercentage = 0,
     savingsGoal = 0,
     spendingScore = 0,
@@ -192,8 +191,7 @@ const Dashboard = () => {
 
       const matchingMonth = months.find(
         (month) =>
-          month.year ===
-            expenseDate.getFullYear() &&
+          month.year === expenseDate.getFullYear() &&
           month.month === expenseDate.getMonth()
       );
 
@@ -221,8 +219,7 @@ const Dashboard = () => {
     ]?.amount || 0;
 
   const spendingDifference =
-    currentMonthSpending -
-    previousMonthSpending;
+    currentMonthSpending - previousMonthSpending;
 
   const spendingIncreased =
     spendingDifference > 0;
@@ -231,27 +228,13 @@ const Dashboard = () => {
      SAFE PERCENTAGES
   ===================================================== */
 
-  const safeBudgetPercentage = Math.min(
-    Math.max(
-      Number(budgetPercentage) || 0,
-      0
-    ),
-    100
-  );
-
   const safeSavingsPercentage = Math.min(
-    Math.max(
-      Number(savingsPercentage) || 0,
-      0
-    ),
+    Math.max(Number(savingsPercentage) || 0, 0),
     100
   );
 
   const safeSpendingScore = Math.min(
-    Math.max(
-      Number(spendingScore) || 0,
-      0
-    ),
+    Math.max(Number(spendingScore) || 0, 0),
     100
   );
 
@@ -260,19 +243,15 @@ const Dashboard = () => {
   ===================================================== */
 
   const topCategoryName =
-    typeof highestSpendingCategory ===
-      "object" &&
+    typeof highestSpendingCategory === "object" &&
     highestSpendingCategory !== null
       ? highestSpendingCategory.category
       : highestSpendingCategory;
 
   const topCategoryAmount =
-    typeof highestSpendingCategory ===
-      "object" &&
+    typeof highestSpendingCategory === "object" &&
     highestSpendingCategory !== null
-      ? Number(
-          highestSpendingCategory.amount
-        ) || 0
+      ? Number(highestSpendingCategory.amount) || 0
       : 0;
 
   /* =====================================================
@@ -292,31 +271,25 @@ const Dashboard = () => {
 
     const totalTarget = goals.reduce(
       (total, goal) =>
-        total +
-        (Number(goal.targetAmount) || 0),
+        total + (Number(goal.targetAmount) || 0),
       0
     );
 
     const totalSaved = goals.reduce(
       (total, goal) =>
-        total +
-        (Number(goal.savedAmount) || 0),
+        total + (Number(goal.savedAmount) || 0),
       0
     );
 
     const completedGoals = goals.filter(
       (goal) =>
-        Number(goal.savedAmount) >=
-        Number(goal.targetAmount) &&
+        Number(goal.savedAmount) >= Number(goal.targetAmount) &&
         Number(goal.targetAmount) > 0
     ).length;
 
     const progress =
       totalTarget > 0
-        ? Math.min(
-            (totalSaved / totalTarget) * 100,
-            100
-          )
+        ? Math.min((totalSaved / totalTarget) * 100, 100)
         : 0;
 
     return {
@@ -330,20 +303,16 @@ const Dashboard = () => {
 
   /* =====================================================
      DISPLAY GOALS
-     
-     Show maximum 3 goals on Dashboard.
   ===================================================== */
 
   const displayedGoals = useMemo(() => {
     return [...goals]
       .sort((a, b) => {
         const aCompleted =
-          Number(a.savedAmount) >=
-          Number(a.targetAmount);
+          Number(a.savedAmount) >= Number(a.targetAmount);
 
         const bCompleted =
-          Number(b.savedAmount) >=
-          Number(b.targetAmount);
+          Number(b.savedAmount) >= Number(b.targetAmount);
 
         if (aCompleted !== bCompleted) {
           return aCompleted ? 1 : -1;
@@ -362,23 +331,12 @@ const Dashboard = () => {
   ===================================================== */
 
   const getSmartInsight = () => {
-    if (
-      !monthlyIncome ||
-      monthlyIncome <= 0
-    ) {
+    if (!monthlyIncome || monthlyIncome <= 0) {
       return "Add your monthly income to start getting personalized financial insights.";
     }
 
     if (totalExpenses === 0) {
       return "You haven't recorded any expenses yet. Start tracking your spending to understand your habits.";
-    }
-
-    if (safeBudgetPercentage >= 90) {
-      return "You're very close to your budget limit. Try reducing unnecessary spending for the rest of the month.";
-    }
-
-    if (safeBudgetPercentage >= 70) {
-      return "You've used most of your budget. Keep an eye on your daily spending.";
     }
 
     if (safeSavingsPercentage >= 80) {
@@ -425,20 +383,7 @@ const Dashboard = () => {
       icon: FaPiggyBank,
       iconBg: "bg-[#E0FFFA]",
       iconColor: "text-[#4CAF91]",
-      badge: `${Math.round(
-        safeSavingsPercentage
-      )}%`,
-    },
-
-    {
-      title: "Remaining Budget",
-      value: formatCurrency(remainingBudget),
-      icon: FaChartLine,
-      iconBg: "bg-[#EDE9FE]",
-      iconColor: "text-[#8B7ED8]",
-      badge: `${Math.round(
-        safeBudgetPercentage
-      )}% used`,
+      badge: `${Math.round(safeSavingsPercentage)}%`,
     },
   ];
 
@@ -450,17 +395,9 @@ const Dashboard = () => {
       ================================================= */}
 
       <motion.section
-        initial={{
-          opacity: 0,
-          y: 25,
-        }}
-        animate={{
-          opacity: 1,
-          y: 0,
-        }}
-        transition={{
-          duration: 0.6,
-        }}
+        initial={{ opacity: 0, y: 25 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6 }}
         className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-[#7AACEB] via-[#9D8FE8] to-[#EF99B4] p-6 text-white shadow-xl sm:p-8"
       >
         <motion.div
@@ -497,16 +434,12 @@ const Dashboard = () => {
               </p>
 
               <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
-                Hey,{" "}
-                {user?.name?.split(" ")[0] ||
-                  "there"}! 👋
+                Hey, {user?.name?.split(" ")[0] || "there"}! 👋
               </h1>
 
               <p className="mt-2 max-w-xl text-sm leading-6 text-white/75">
-                Here's your financial snapshot
-                for {currentMonthName}. Keep
-                tracking, keep saving and stay
-                in control.
+                Here's your financial snapshot for {currentMonthName}.
+                Keep tracking, keep saving and stay in control.
               </p>
             </div>
 
@@ -559,10 +492,7 @@ const Dashboard = () => {
               </p>
 
               <p className="mt-1 text-lg font-extrabold">
-                {Math.round(
-                  safeSpendingScore
-                )}
-                /100
+                {Math.round(safeSpendingScore)}/100
               </p>
             </div>
 
@@ -574,7 +504,7 @@ const Dashboard = () => {
           STAT CARDS
       ================================================= */}
 
-      <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 
         {quickStats.map((stat, index) => {
           const Icon = stat.icon;
@@ -582,20 +512,10 @@ const Dashboard = () => {
           return (
             <motion.div
               key={stat.title}
-              initial={{
-                opacity: 0,
-                y: 20,
-              }}
-              animate={{
-                opacity: 1,
-                y: 0,
-              }}
-              transition={{
-                delay: 0.1 + index * 0.08,
-              }}
-              whileHover={{
-                y: -5,
-              }}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.1 + index * 0.08 }}
+              whileHover={{ y: -5 }}
               className="rounded-[26px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl"
             >
               <div className="flex items-center justify-between">
@@ -630,22 +550,12 @@ const Dashboard = () => {
 
       <section className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[1.7fr_1fr]">
 
-        {/* =================================================
-            SPENDING OVERVIEW
-        ================================================= */}
+        {/* SPENDING OVERVIEW */}
 
         <motion.div
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            delay: 0.35,
-          }}
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.35 }}
           className="rounded-[28px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl sm:p-6"
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -662,8 +572,7 @@ const Dashboard = () => {
                 </h2>
 
                 <p className="text-[10px] text-[#9CA3AF]">
-                  Your actual spending over
-                  the last 6 months
+                  Your actual spending over the last 6 months
                 </p>
               </div>
 
@@ -683,11 +592,7 @@ const Dashboard = () => {
                   <FaArrowDown />
                 )}
 
-                {formatCurrency(
-                  Math.abs(
-                    spendingDifference
-                  )
-                )}
+                {formatCurrency(Math.abs(spendingDifference))}
               </div>
             )}
 
@@ -695,10 +600,7 @@ const Dashboard = () => {
 
           <div className="mt-6 h-[280px] w-full">
 
-            <ResponsiveContainer
-              width="100%"
-              height="100%"
-            >
+            <ResponsiveContainer width="100%" height="100%">
               <AreaChart
                 data={spendingOverviewData}
                 margin={{
@@ -756,9 +658,7 @@ const Dashboard = () => {
                   }}
                   tickFormatter={(value) =>
                     value >= 1000
-                      ? `₹${Math.round(
-                          value / 1000
-                        )}k`
+                      ? `₹${Math.round(value / 1000)}k`
                       : `₹${value}`
                   }
                 />
@@ -771,10 +671,8 @@ const Dashboard = () => {
                   contentStyle={{
                     borderRadius: "16px",
                     border: "1px solid #E5E7EB",
-                    backgroundColor:
-                      "rgba(255,255,255,0.95)",
-                    boxShadow:
-                      "0 10px 30px rgba(0,0,0,0.08)",
+                    backgroundColor: "rgba(255,255,255,0.95)",
+                    boxShadow: "0 10px 30px rgba(0,0,0,0.08)",
                   }}
                   labelStyle={{
                     color: "#374151",
@@ -785,17 +683,10 @@ const Dashboard = () => {
                     formatCurrency(value),
                     "Spent",
                   ]}
-                  labelFormatter={(
-                    label,
-                    payload
-                  ) => {
-                    const item =
-                      payload?.[0]?.payload;
+                  labelFormatter={(label, payload) => {
+                    const item = payload?.[0]?.payload;
 
-                    return (
-                      item?.fullLabel ||
-                      label
-                    );
+                    return item?.fullLabel || label;
                   }}
                 />
 
@@ -825,9 +716,7 @@ const Dashboard = () => {
               </p>
 
               <p className="mt-1 text-sm font-extrabold text-[#374151]">
-                {formatCurrency(
-                  currentMonthSpending
-                )}
+                {formatCurrency(currentMonthSpending)}
               </p>
             </div>
 
@@ -837,31 +726,19 @@ const Dashboard = () => {
               </p>
 
               <p className="mt-1 text-sm font-extrabold text-[#374151]">
-                {formatCurrency(
-                  previousMonthSpending
-                )}
+                {formatCurrency(previousMonthSpending)}
               </p>
             </div>
 
           </div>
         </motion.div>
 
-        {/* =================================================
-            FINANCIAL HEALTH
-        ================================================= */}
+        {/* FINANCIAL HEALTH */}
 
         <motion.div
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            delay: 0.45,
-          }}
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.45 }}
           className="rounded-[28px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl sm:p-6"
         >
 
@@ -883,61 +760,7 @@ const Dashboard = () => {
 
           </div>
 
-          {/* Budget */}
-
-          <div className="mt-7">
-
-            <div className="flex items-center justify-between">
-
-              <div>
-                <p className="text-xs font-bold text-[#374151]">
-                  Budget Usage
-                </p>
-
-                <p className="mt-1 text-[10px] text-[#9CA3AF]">
-                  {Math.round(
-                    safeBudgetPercentage
-                  )}
-                  % used
-                </p>
-              </div>
-
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#C6EBFD] text-sm font-extrabold text-[#4F8FD8]">
-                {Math.round(
-                  safeBudgetPercentage
-                )}
-                %
-              </div>
-
-            </div>
-
-            <div className="mt-3 h-3 overflow-hidden rounded-full bg-[#F1F5F9]">
-
-              <motion.div
-                initial={{
-                  width: 0,
-                }}
-                animate={{
-                  width: `${safeBudgetPercentage}%`,
-                }}
-                transition={{
-                  duration: 1.2,
-                  ease: "easeOut",
-                }}
-                className={`h-full rounded-full ${
-                  safeBudgetPercentage >= 90
-                    ? "bg-gradient-to-r from-[#EB5757] to-[#EF99B4]"
-                    : safeBudgetPercentage >= 70
-                    ? "bg-gradient-to-r from-[#F2C94C] to-[#EF99B4]"
-                    : "bg-gradient-to-r from-[#7AACEB] to-[#9D8FE8]"
-                }`}
-              />
-
-            </div>
-
-          </div>
-
-          {/* Savings */}
+          {/* SAVINGS GOAL */}
 
           <div className="mt-7">
 
@@ -949,18 +772,12 @@ const Dashboard = () => {
                 </p>
 
                 <p className="mt-1 text-[10px] text-[#9CA3AF]">
-                  Goal:{" "}
-                  {formatCurrency(
-                    savingsGoal
-                  )}
+                  Goal: {formatCurrency(savingsGoal)}
                 </p>
               </div>
 
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#E0FFFA] text-sm font-extrabold text-[#4CAF91]">
-                {Math.round(
-                  safeSavingsPercentage
-                )}
-                %
+                {Math.round(safeSavingsPercentage)}%
               </div>
 
             </div>
@@ -968,9 +785,7 @@ const Dashboard = () => {
             <div className="mt-3 h-3 overflow-hidden rounded-full bg-[#F1F5F9]">
 
               <motion.div
-                initial={{
-                  width: 0,
-                }}
+                initial={{ width: 0 }}
                 animate={{
                   width: `${safeSavingsPercentage}%`,
                 }}
@@ -986,7 +801,7 @@ const Dashboard = () => {
 
           </div>
 
-          {/* Spending Score */}
+          {/* SPENDING SCORE */}
 
           <div className="mt-7 rounded-2xl bg-gradient-to-r from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] p-4">
 
@@ -998,9 +813,7 @@ const Dashboard = () => {
                 </p>
 
                 <p className="mt-1 text-2xl font-extrabold text-[#374151]">
-                  {Math.round(
-                    safeSpendingScore
-                  )}
+                  {Math.round(safeSpendingScore)}
 
                   <span className="text-sm text-[#9CA3AF]">
                     /100
@@ -1029,21 +842,11 @@ const Dashboard = () => {
       ================================================= */}
 
       <motion.section
-        initial={{
-          opacity: 0,
-          y: 25,
-        }}
-        animate={{
-          opacity: 1,
-          y: 0,
-        }}
-        transition={{
-          delay: 0.5,
-        }}
+        initial={{ opacity: 0, y: 25 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.5 }}
         className="mt-6 rounded-[28px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl sm:p-6"
       >
-
-        {/* Goals Header */}
 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 
@@ -1063,8 +866,7 @@ const Dashboard = () => {
               </h2>
 
               <p className="mt-1 text-xs text-[#9CA3AF]">
-                Track the things you're saving
-                for.
+                Track the things you're saving for.
               </p>
             </div>
 
@@ -1072,20 +874,12 @@ const Dashboard = () => {
 
           {goalStats.totalGoals > 0 && (
             <div className="flex w-fit items-center gap-2 rounded-full bg-[#E0FFFA] px-4 py-2 text-xs font-bold text-[#4CAF91]">
-
               <FaCheckCircle />
-
-              {goalStats.completedGoals}/
-              {goalStats.totalGoals} completed
-
+              {goalStats.completedGoals}/{goalStats.totalGoals} completed
             </div>
           )}
 
         </div>
-
-        {/* =================================================
-            NO GOALS
-        ================================================= */}
 
         {displayedGoals.length === 0 ? (
 
@@ -1100,9 +894,7 @@ const Dashboard = () => {
             </h3>
 
             <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-[#9CA3AF]">
-              Create your first savings goal
-              and start working toward something
-              meaningful.
+              Create your first savings goal and start working toward something meaningful.
             </p>
 
             <div className="mt-4 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-[#7AACEB] shadow-sm">
@@ -1116,7 +908,7 @@ const Dashboard = () => {
 
           <>
 
-            {/* Overall Goal Progress */}
+            {/* OVERALL GOAL PROGRESS */}
 
             <div className="mt-6 rounded-2xl bg-gradient-to-r from-[#E0FFFA] via-[#C6EBFD] to-[#FCE2DA] p-4">
 
@@ -1128,31 +920,21 @@ const Dashboard = () => {
                   </p>
 
                   <p className="mt-1 text-lg font-extrabold text-[#374151]">
-                    {formatCurrency(
-                      goalStats.totalSaved
-                    )}{" "}
+                    {formatCurrency(goalStats.totalSaved)}{" "}
                     <span className="text-xs font-semibold text-[#9CA3AF]">
-                      of{" "}
-                      {formatCurrency(
-                        goalStats.totalTarget
-                      )}
+                      of {formatCurrency(goalStats.totalTarget)}
                     </span>
                   </p>
                 </div>
 
                 <div className="text-left sm:text-right">
-
                   <p className="text-2xl font-extrabold text-[#4CAF91]">
-                    {Math.round(
-                      goalStats.progress
-                    )}
-                    %
+                    {Math.round(goalStats.progress)}%
                   </p>
 
                   <p className="text-[10px] text-[#9CA3AF]">
                     goals progress
                   </p>
-
                 </div>
 
               </div>
@@ -1160,9 +942,7 @@ const Dashboard = () => {
               <div className="mt-3 h-3 overflow-hidden rounded-full bg-white/70">
 
                 <motion.div
-                  initial={{
-                    width: 0,
-                  }}
+                  initial={{ width: 0 }}
                   animate={{
                     width: `${goalStats.progress}%`,
                   }}
@@ -1177,205 +957,148 @@ const Dashboard = () => {
 
             </div>
 
-            {/* Individual Goals */}
+            {/* INDIVIDUAL GOALS */}
 
             <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
 
-              {displayedGoals.map(
-                (goal, index) => {
+              {displayedGoals.map((goal, index) => {
+                const target = Number(goal.targetAmount) || 0;
+                const saved = Number(goal.savedAmount) || 0;
 
-                  const target =
-                    Number(
-                      goal.targetAmount
-                    ) || 0;
+                const progress =
+                  target > 0
+                    ? Math.min((saved / target) * 100, 100)
+                    : 0;
 
-                  const saved =
-                    Number(
-                      goal.savedAmount
-                    ) || 0;
+                const completed =
+                  target > 0 && saved >= target;
 
-                  const progress =
-                    target > 0
-                      ? Math.min(
-                          (saved / target) *
-                            100,
-                          100
-                        )
-                      : 0;
+                return (
+                  <motion.div
+                    key={goal.id}
+                    initial={{ opacity: 0, y: 15 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      delay: 0.55 + index * 0.08,
+                    }}
+                    whileHover={{ y: -4 }}
+                    className="rounded-2xl border border-[#E5E7EB]/70 bg-white/80 p-4 shadow-sm"
+                  >
 
-                  const completed =
-                    target > 0 &&
-                    saved >= target;
+                    <div className="flex items-start justify-between gap-3">
 
-                  return (
-                    <motion.div
-                      key={goal.id}
-                      initial={{
-                        opacity: 0,
-                        y: 15,
-                      }}
-                      animate={{
-                        opacity: 1,
-                        y: 0,
-                      }}
-                      transition={{
-                        delay:
-                          0.55 +
-                          index * 0.08,
-                      }}
-                      whileHover={{
-                        y: -4,
-                      }}
-                      className="rounded-2xl border border-[#E5E7EB]/70 bg-white/80 p-4 shadow-sm"
-                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-extrabold text-[#374151]">
+                          {goal.name || "Unnamed Goal"}
+                        </p>
 
-                      <div className="flex items-start justify-between gap-3">
-
-                        <div className="min-w-0">
-
-                          <p className="truncate text-sm font-extrabold text-[#374151]">
-                            {goal.name ||
-                              "Unnamed Goal"}
+                        {goal.targetDate && (
+                          <p className="mt-1 text-[10px] text-[#9CA3AF]">
+                            Target:{" "}
+                            {new Date(goal.targetDate).toLocaleDateString(
+                              "en-IN",
+                              {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                              }
+                            )}
                           </p>
-
-                          {goal.targetDate && (
-                            <p className="mt-1 text-[10px] text-[#9CA3AF]">
-                              Target:{" "}
-                              {new Date(
-                                goal.targetDate
-                              ).toLocaleDateString(
-                                "en-IN",
-                                {
-                                  day: "numeric",
-                                  month: "short",
-                                  year: "numeric",
-                                }
-                              )}
-                            </p>
-                          )}
-
-                        </div>
-
-                        {completed ? (
-
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E0FFFA] text-[#4CAF91]">
-                            <FaCheckCircle />
-                          </div>
-
-                        ) : (
-
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FCE2DA] text-[#EF99B4]">
-                            <FaBullseye />
-                          </div>
-
                         )}
-
                       </div>
 
-                      <div className="mt-5 flex items-end justify-between">
-
-                        <div>
-
-                          <p className="text-[10px] text-[#9CA3AF]">
-                            Saved
-                          </p>
-
-                          <p className="mt-1 text-base font-extrabold text-[#374151]">
-                            {formatCurrency(
-                              saved
-                            )}
-                          </p>
-
+                      {completed ? (
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E0FFFA] text-[#4CAF91]">
+                          <FaCheckCircle />
                         </div>
-
-                        <div className="text-right">
-
-                          <p className="text-[10px] text-[#9CA3AF]">
-                            Target
-                          </p>
-
-                          <p className="mt-1 text-xs font-bold text-[#7AACEB]">
-                            {formatCurrency(
-                              target
-                            )}
-                          </p>
-
+                      ) : (
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FCE2DA] text-[#EF99B4]">
+                          <FaBullseye />
                         </div>
+                      )}
 
+                    </div>
+
+                    <div className="mt-5 flex items-end justify-between">
+
+                      <div>
+                        <p className="text-[10px] text-[#9CA3AF]">
+                          Saved
+                        </p>
+
+                        <p className="mt-1 text-base font-extrabold text-[#374151]">
+                          {formatCurrency(saved)}
+                        </p>
                       </div>
 
-                      <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-[#F1F5F9]">
+                      <div className="text-right">
+                        <p className="text-[10px] text-[#9CA3AF]">
+                          Target
+                        </p>
 
-                        <motion.div
-                          initial={{
-                            width: 0,
-                          }}
-                          animate={{
-                            width: `${progress}%`,
-                          }}
-                          transition={{
-                            duration: 1,
-                            delay:
-                              0.3 +
-                              index * 0.1,
-                            ease: "easeOut",
-                          }}
-                          className={`h-full rounded-full ${
-                            completed
-                              ? "bg-gradient-to-r from-[#6FCF97] to-[#4CAF91]"
-                              : "bg-gradient-to-r from-[#7AACEB] to-[#EF99B4]"
-                          }`}
-                        />
-
+                        <p className="mt-1 text-xs font-bold text-[#7AACEB]">
+                          {formatCurrency(target)}
+                        </p>
                       </div>
 
-                      <div className="mt-2 flex items-center justify-between">
+                    </div>
 
-                        <span className="text-[10px] font-bold text-[#9CA3AF]">
-                          {Math.round(
-                            progress
-                          )}
-                          %
-                        </span>
+                    <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-[#F1F5F9]">
 
-                        <span
-                          className={`text-[10px] font-bold ${
-                            completed
-                              ? "text-[#4CAF91]"
-                              : "text-[#7AACEB]"
-                          }`}
-                        >
-                          {completed
-                            ? "Completed 🎉"
-                            : `${formatCurrency(
-                                Math.max(
-                                  target -
-                                    saved,
-                                  0
-                                )
-                              )} left`}
-                        </span>
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{
+                          width: `${progress}%`,
+                        }}
+                        transition={{
+                          duration: 1,
+                          delay: 0.3 + index * 0.1,
+                          ease: "easeOut",
+                        }}
+                        className={`h-full rounded-full ${
+                          completed
+                            ? "bg-gradient-to-r from-[#6FCF97] to-[#4CAF91]"
+                            : "bg-gradient-to-r from-[#7AACEB] to-[#EF99B4]"
+                        }`}
+                      />
 
-                      </div>
+                    </div>
 
-                    </motion.div>
-                  );
-                }
-              )}
+                    <div className="mt-2 flex items-center justify-between">
+
+                      <span className="text-[10px] font-bold text-[#9CA3AF]">
+                        {Math.round(progress)}%
+                      </span>
+
+                      <span
+                        className={`text-[10px] font-bold ${
+                          completed
+                            ? "text-[#4CAF91]"
+                            : "text-[#7AACEB]"
+                        }`}
+                      >
+                        {completed
+                          ? "Completed 🎉"
+                          : `${formatCurrency(
+                              Math.max(target - saved, 0)
+                            )} left`}
+                      </span>
+
+                    </div>
+
+                  </motion.div>
+                );
+              })}
 
             </div>
 
             {goals.length > 3 && (
               <div className="mt-5 text-center">
-
                 <p className="text-xs font-semibold text-[#9CA3AF]">
                   + {goals.length - 3} more{" "}
-                  {goals.length - 3 === 1
-                    ? "goal"
-                    : "goals"}{" "}
+                  {goals.length - 3 === 1 ? "goal" : "goals"}{" "}
                   available on the Goals page.
                 </p>
-
               </div>
             )}
 
@@ -1390,23 +1113,13 @@ const Dashboard = () => {
 
       <section className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
 
-        {/* Top Category */}
+        {/* TOP CATEGORY */}
 
         <motion.div
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            delay: 0.6,
-          }}
-          whileHover={{
-            y: -4,
-          }}
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.6 }}
+          whileHover={{ y: -4 }}
           className="rounded-[28px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl"
         >
 
@@ -1417,55 +1130,37 @@ const Dashboard = () => {
             </div>
 
             <div>
-
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#9CA3AF]">
                 Top Category
               </p>
 
               <h3 className="mt-1 text-lg font-extrabold text-[#374151]">
-                {topCategoryName ||
-                  "No data yet"}
+                {topCategoryName || "No data yet"}
               </h3>
 
               {topCategoryAmount > 0 && (
                 <p className="mt-1 text-xs font-semibold text-[#EF99B4]">
-                  {formatCurrency(
-                    topCategoryAmount
-                  )}{" "}
-                  spent
+                  {formatCurrency(topCategoryAmount)} spent
                 </p>
               )}
-
             </div>
 
           </div>
 
           <p className="mt-5 text-xs leading-5 text-[#6B7280]">
-            This is currently your highest
-            spending category. Review it
-            regularly to keep your expenses
-            under control.
+            This is currently your highest spending category.
+            Review it regularly to understand your spending habits.
           </p>
 
         </motion.div>
 
-        {/* Tracking Streak */}
+        {/* TRACKING STREAK */}
 
         <motion.div
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            delay: 0.68,
-          }}
-          whileHover={{
-            y: -4,
-          }}
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.68 }}
+          whileHover={{ y: -4 }}
           className="rounded-[28px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl"
         >
 
@@ -1475,9 +1170,7 @@ const Dashboard = () => {
               <FaFire />
             </div>
 
-            <span className="text-2xl">
-              🔥
-            </span>
+            <span className="text-2xl">🔥</span>
 
           </div>
 
@@ -1490,29 +1183,18 @@ const Dashboard = () => {
           </p>
 
           <p className="mt-2 text-xs text-[#6B7280]">
-            Keep tracking your expenses
-            consistently.
+            Keep tracking your expenses consistently.
           </p>
 
         </motion.div>
 
-        {/* Coins */}
+        {/* COINS */}
 
         <motion.div
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            delay: 0.76,
-          }}
-          whileHover={{
-            y: -4,
-          }}
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.76 }}
+          whileHover={{ y: -4 }}
           className="rounded-[28px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl"
         >
 
@@ -1522,9 +1204,7 @@ const Dashboard = () => {
               <FaCoins />
             </div>
 
-            <span className="text-2xl">
-              🪙
-            </span>
+            <span className="text-2xl">🪙</span>
 
           </div>
 
@@ -1537,8 +1217,7 @@ const Dashboard = () => {
           </p>
 
           <p className="mt-2 text-xs text-[#6B7280]">
-            Earn coins by completing healthy
-            money habits.
+            Earn coins by completing healthy money habits.
           </p>
 
         </motion.div>
@@ -1550,17 +1229,9 @@ const Dashboard = () => {
       ================================================= */}
 
       <motion.section
-        initial={{
-          opacity: 0,
-          y: 20,
-        }}
-        animate={{
-          opacity: 1,
-          y: 0,
-        }}
-        transition={{
-          delay: 0.82,
-        }}
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.82 }}
         className="mt-6 overflow-hidden rounded-[28px] border border-white/80 bg-gradient-to-r from-[#E0FFFA] via-[#C6EBFD] to-[#FCE2DA] p-6 shadow-lg"
       >
 
@@ -1606,65 +1277,48 @@ const Dashboard = () => {
       ================================================= */}
 
       <motion.section
-        initial={{
-          opacity: 0,
-          scale: 0.98,
-        }}
-        animate={{
-          opacity: 1,
-          scale: 1,
-        }}
-        transition={{
-          delay: 0.9,
-        }}
+        initial={{ opacity: 0, scale: 0.98 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ delay: 0.9 }}
         className="mt-6 rounded-[28px] border border-white/80 bg-white/60 p-5 shadow-lg backdrop-blur-xl sm:p-6"
       >
 
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
 
           <div>
-
             <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#EF99B4]">
               Your Money Journey 🌱
             </p>
 
             <h3 className="mt-2 text-lg font-extrabold text-[#374151]">
-              Small financial habits create
-              big results.
+              Small financial habits create big results.
             </h3>
 
             <p className="mt-1 max-w-2xl text-xs leading-5 text-[#6B7280]">
-              Track every expense, stay within
-              your budget and keep working toward
-              your savings goal. You've got this!
+              Track every expense, make thoughtful spending
+              choices and keep working toward your savings goal.
+              You've got this!
             </p>
-
           </div>
 
           <div className="flex items-center gap-3">
 
             <motion.div
-              whileHover={{
-                scale: 1.05,
-              }}
+              whileHover={{ scale: 1.05 }}
               className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FCE2DA] text-[#EF99B4]"
             >
               <FaPiggyBank />
             </motion.div>
 
             <motion.div
-              whileHover={{
-                scale: 1.05,
-              }}
+              whileHover={{ scale: 1.05 }}
               className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#C6EBFD] text-[#7AACEB]"
             >
               <FaWallet />
             </motion.div>
 
             <motion.div
-              whileHover={{
-                scale: 1.05,
-              }}
+              whileHover={{ scale: 1.05 }}
               className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E0FFFA] text-[#4CAF91]"
             >
               <FaArrowUp />

@@ -10,48 +10,19 @@ import {
   FaMoneyBillWave,
   FaWallet,
   FaPiggyBank,
-  FaBullseye,
   FaCoins,
   FaFire,
   FaTrophy,
   FaReceipt,
   FaChartPie,
   FaCheckCircle,
-  FaClock,
 } from "react-icons/fa";
 
-/* =====================================================
-   STORAGE KEYS
-===================================================== */
-
-const USERS_KEY = "spendwise_users";
-
-const getUserDataKey = (userId) =>
-  `spendwise_data_${userId}`;
-
-const getGoalsKey = (userId) =>
-  `spendwise_goals_${userId}`;
-
-/* =====================================================
-   SAFE JSON
-===================================================== */
-
-const safeParse = (value, fallback) => {
-  try {
-    return value ? JSON.parse(value) : fallback;
-  } catch {
-    return fallback;
-  }
-};
-
-/* =====================================================
-   DEFAULT DATA
-===================================================== */
+const API_URL = "/api";
+const ADMIN_TOKEN_KEY = "spendwise_admin_token";
 
 const defaultFinancialData = {
   monthlyIncome: 0,
-  expenses: [],
-  budget: 0,
   savingsGoal: 0,
   coins: 0,
   completedChallenges: [],
@@ -60,310 +31,263 @@ const defaultFinancialData = {
   lastActivityDate: null,
 };
 
-/* =====================================================
-   COMPONENT
-===================================================== */
-
 const StudentDetails = () => {
   const navigate = useNavigate();
   const { id } = useParams();
 
   const [student, setStudent] = useState(null);
+
   const [financialData, setFinancialData] = useState(
     defaultFinancialData
   );
-  const [goals, setGoals] = useState([]);
+
+  const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  /* =====================================================
-     LOAD STUDENT
-  ===================================================== */
-
-  const loadStudent = () => {
-    try {
-      setLoading(true);
-
-      const users = safeParse(
-        localStorage.getItem(USERS_KEY),
-        []
-      );
-
-      if (!Array.isArray(users)) {
-        setStudent(null);
-        return;
-      }
-
-      const foundStudent = users.find(
-        (user) => String(user.id) === String(id)
-      );
-
-      if (!foundStudent) {
-        setStudent(null);
-        return;
-      }
-
-      const savedFinancialData = safeParse(
-        localStorage.getItem(
-          getUserDataKey(foundStudent.id)
-        ),
-        {}
-      );
-
-      const savedGoals = safeParse(
-        localStorage.getItem(
-          getGoalsKey(foundStudent.id)
-        ),
-        []
-      );
-
-      setStudent(foundStudent);
-
-      setFinancialData({
-        ...defaultFinancialData,
-        ...savedFinancialData,
-        expenses: Array.isArray(
-          savedFinancialData.expenses
-        )
-          ? savedFinancialData.expenses
-          : [],
-        badges: Array.isArray(
-          savedFinancialData.badges
-        )
-          ? savedFinancialData.badges
-          : [],
-        completedChallenges: Array.isArray(
-          savedFinancialData.completedChallenges
-        )
-          ? savedFinancialData.completedChallenges
-          : [],
-      });
-
-      setGoals(
-        Array.isArray(savedGoals)
-          ? savedGoals
-          : []
-      );
-    } catch (error) {
-      console.error(
-        "Failed to load student details:",
-        error
-      );
-
-      setStudent(null);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  /* =====================================================
-     INITIAL LOAD
-  ===================================================== */
+  // =========================================
+  // LOAD SINGLE STUDENT DETAILS FROM MONGODB
+  // =========================================
 
   useEffect(() => {
+    let isMounted = true;
+
+    const loadStudent = async () => {
+      try {
+        setLoading(true);
+        setError("");
+
+        const token = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+
+        if (!token) {
+          navigate("/admin/login", { replace: true });
+          return;
+        }
+
+        // Fetch selected student using Student ID
+        const response = await fetch(
+          `${API_URL}/admin/students/${id}`,
+          {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+          }
+        );
+
+        const data = await response.json();
+
+        // Handle invalid or expired admin token
+        if (
+          response.status === 401 ||
+          response.status === 403
+        ) {
+          sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+          sessionStorage.removeItem(
+            "spendwise_admin_current_user"
+          );
+
+          navigate("/admin/login", { replace: true });
+          return;
+        }
+
+        if (!response.ok || !data.success) {
+          throw new Error(
+            data.message || "Failed to load student details"
+          );
+        }
+
+        // Handle API response
+        const foundStudent =
+          data.student || data.data || data;
+
+        if (!isMounted) return;
+
+        if (
+          !foundStudent ||
+          !(foundStudent.id || foundStudent._id)
+        ) {
+          setStudent(null);
+
+          setError(
+            "This student account may have been deleted or no longer exists."
+          );
+
+          return;
+        }
+
+        // Normalize student ID
+        const normalizedStudent = {
+          ...foundStudent,
+          id: foundStudent.id || foundStudent._id,
+        };
+
+        // Prepare financial data
+        const savedFinancialData = {
+          ...defaultFinancialData,
+          ...(foundStudent.financialData || {}),
+        };
+
+        setStudent(normalizedStudent);
+
+        setFinancialData({
+          ...savedFinancialData,
+
+          monthlyIncome:
+            Number(savedFinancialData.monthlyIncome) || 0,
+
+          savingsGoal:
+            Number(savedFinancialData.savingsGoal) || 0,
+
+          coins:
+            Number(savedFinancialData.coins) || 0,
+
+          streak:
+            Number(savedFinancialData.streak) || 0,
+
+          badges: Array.isArray(savedFinancialData.badges)
+            ? savedFinancialData.badges
+            : [],
+
+          completedChallenges: Array.isArray(
+            savedFinancialData.completedChallenges
+          )
+            ? savedFinancialData.completedChallenges
+            : [],
+        });
+
+        // Load student's expenses
+        setExpenses(
+          Array.isArray(foundStudent.expenses)
+            ? foundStudent.expenses
+            : []
+        );
+
+      } catch (err) {
+        console.error(
+          "Failed to load student details:",
+          err
+        );
+
+        if (isMounted) {
+          setError(
+            err.message ||
+              "Something went wrong while loading student details."
+          );
+
+          setStudent(null);
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
     loadStudent();
 
-    const refreshStudent = () => {
-      loadStudent();
-    };
-
-    window.addEventListener(
-      "spendwise-data-updated",
-      refreshStudent
-    );
-
-    window.addEventListener(
-      "spendwise-goals-updated",
-      refreshStudent
-    );
-
-    window.addEventListener(
-      "storage",
-      refreshStudent
-    );
-
     return () => {
-      window.removeEventListener(
-        "spendwise-data-updated",
-        refreshStudent
-      );
-
-      window.removeEventListener(
-        "spendwise-goals-updated",
-        refreshStudent
-      );
-
-      window.removeEventListener(
-        "storage",
-        refreshStudent
-      );
+      isMounted = false;
     };
-  }, [id]);
+  }, [id, navigate]);
 
-  /* =====================================================
-     FINANCIAL CALCULATIONS
-  ===================================================== */
+  // =========================================
+  // FINANCIAL CALCULATIONS
+  // =========================================
 
   const analytics = useMemo(() => {
     const income =
-      Number(
-        financialData.monthlyIncome
-      ) || 0;
-
-    const budget =
-      Number(
-        financialData.budget
-      ) || 0;
+      Number(financialData.monthlyIncome) || 0;
 
     const savingsGoal =
-      Number(
-        financialData.savingsGoal
-      ) || 0;
+      Number(financialData.savingsGoal) || 0;
 
-    const expenses =
-      Array.isArray(
-        financialData.expenses
-      )
-        ? financialData.expenses
-        : [];
-
-    const totalExpenses =
-      expenses.reduce(
-        (total, expense) =>
-          total +
-          (Number(expense.amount) || 0),
-        0
-      );
+    const totalExpenses = expenses.reduce(
+      (total, expense) =>
+        total + (Number(expense.amount) || 0),
+      0
+    );
 
     const currentSavings = Math.max(
       income - totalExpenses,
       0
     );
 
-    const remainingBudget =
-      Math.max(
-        budget - totalExpenses,
-        0
-      );
-
-    const budgetPercentage =
-      budget > 0
-        ? Math.min(
-            (totalExpenses / budget) *
-              100,
-            100
-          )
-        : 0;
-
     const savingsPercentage =
       savingsGoal > 0
         ? Math.min(
-            (currentSavings /
-              savingsGoal) *
-              100,
+            (currentSavings / savingsGoal) * 100,
             100
           )
         : 0;
 
-    const completedGoals =
-      goals.filter(
-        (goal) =>
-          Number(goal.savedAmount) >=
-          Number(goal.targetAmount)
-      ).length;
-
     return {
       income,
-      budget,
       savingsGoal,
-      expenses,
       totalExpenses,
       currentSavings,
-      remainingBudget,
-      budgetPercentage,
       savingsPercentage,
-      completedGoals,
     };
-  }, [financialData, goals]);
+  }, [financialData, expenses]);
 
-  /* =====================================================
-     CATEGORY DATA
-  ===================================================== */
+  // =========================================
+  // CATEGORY ANALYSIS
+  // =========================================
 
   const categoryData = useMemo(() => {
     const categories = {};
 
-    analytics.expenses.forEach(
-      (expense) => {
-        const category =
-          expense.category ||
-          "Other";
+    expenses.forEach((expense) => {
+      const category = expense.category || "Other";
 
-        const amount =
-          Number(expense.amount) || 0;
+      const amount =
+        Number(expense.amount) || 0;
 
-        categories[category] =
-          (categories[category] || 0) +
-          amount;
-      }
-    );
+      categories[category] =
+        (categories[category] || 0) + amount;
+    });
 
     return Object.entries(categories)
-      .map(
-        ([category, amount]) => ({
-          category,
-          amount,
-        })
-      )
-      .sort(
-        (a, b) =>
-          b.amount - a.amount
-      );
-  }, [analytics.expenses]);
+      .map(([category, amount]) => ({
+        category,
+        amount,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+  }, [expenses]);
 
-  /* =====================================================
-     FORMATTERS
-  ===================================================== */
+  // =========================================
+  // FORMATTERS
+  // =========================================
 
   const formatCurrency = (amount) =>
-    `₹${Number(
-      amount || 0
-    ).toLocaleString("en-IN")}`;
+    `₹${Number(amount || 0).toLocaleString("en-IN")}`;
 
   const formatDate = (date) => {
     if (!date) return "No date";
 
-    const parsedDate =
-      new Date(date);
+    const parsedDate = new Date(date);
 
-    if (
-      Number.isNaN(
-        parsedDate.getTime()
-      )
-    ) {
+    if (Number.isNaN(parsedDate.getTime())) {
       return String(date);
     }
 
-    return parsedDate.toLocaleDateString(
-      "en-IN",
-      {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      }
-    );
+    return parsedDate.toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
   };
 
-  /* =====================================================
-     LOADING
-  ===================================================== */
+  // =========================================
+  // LOADING
+  // =========================================
 
   if (loading) {
     return (
       <div className="flex min-h-[70vh] items-center justify-center">
         <motion.div
-          animate={{
-            rotate: 360,
-          }}
+          animate={{ rotate: 360 }}
           transition={{
             repeat: Infinity,
             duration: 1,
@@ -377,9 +301,9 @@ const StudentDetails = () => {
     );
   }
 
-  /* =====================================================
-     STUDENT NOT FOUND
-  ===================================================== */
+  // =========================================
+  // STUDENT NOT FOUND / ERROR
+  // =========================================
 
   if (!student) {
     return (
@@ -390,18 +314,19 @@ const StudentDetails = () => {
           </div>
 
           <h2 className="mt-5 text-xl font-black text-gray-800">
-            Student Not Found
+            {error.toLowerCase().includes("deleted") ||
+            error.toLowerCase().includes("not found")
+              ? "Student Not Found"
+              : "Unable to Load Student"}
           </h2>
 
           <p className="mt-2 text-sm text-gray-400">
-            This student account may have
-            been deleted or no longer exists.
+            {error ||
+              "Student information is not available."}
           </p>
 
           <button
-            onClick={() =>
-              navigate("/admin/students")
-            }
+            onClick={() => navigate("/admin/students")}
             className="mt-6 rounded-2xl bg-[#7AACEB] px-5 py-3 text-sm font-black text-white transition hover:scale-[1.02]"
           >
             Back to Students
@@ -411,40 +336,28 @@ const StudentDetails = () => {
     );
   }
 
-  /* =====================================================
-     MAIN UI
-  ===================================================== */
+  // =========================================
+  // MAIN UI
+  // =========================================
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-6">
 
-      {/* =================================================
-          BACK BUTTON
-      ================================================= */}
+      {/* BACK BUTTON */}
 
       <button
-        onClick={() =>
-          navigate("/admin/students")
-        }
+        onClick={() => navigate("/admin/students")}
         className="flex items-center gap-2 rounded-2xl border border-[#C6EBFD] bg-white px-4 py-3 text-sm font-bold text-gray-600 shadow-sm transition hover:-translate-x-1 hover:text-[#7AACEB]"
       >
         <FaArrowLeft />
         Back to Students
       </button>
 
-      {/* =================================================
-          PROFILE HEADER
-      ================================================= */}
+      {/* PROFILE HEADER */}
 
       <motion.section
-        initial={{
-          opacity: 0,
-          y: 20,
-        }}
-        animate={{
-          opacity: 1,
-          y: 0,
-        }}
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
         className="relative overflow-hidden rounded-[2rem] bg-gradient-to-r from-[#7AACEB] via-[#A9C9F2] to-[#EF99B4] p-6 text-white shadow-xl sm:p-8"
       >
         <div className="absolute -right-20 -top-20 h-64 w-64 rounded-full bg-white/10" />
@@ -452,19 +365,26 @@ const StudentDetails = () => {
         <div className="absolute -bottom-28 left-1/2 h-60 w-60 rounded-full bg-white/10" />
 
         <div className="relative z-10 flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-
           <div className="flex items-center gap-4">
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-[1.5rem] bg-white/20 text-3xl font-black backdrop-blur-md">
-              {student.name
-                ?.charAt(0)
-                ?.toUpperCase() || "S"}
+            <div className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[1.5rem] bg-white/20 text-3xl font-black backdrop-blur-md">
+              {student.name?.charAt(0)?.toUpperCase() || "S"}
+
+              {student.profileImage && (
+                <img
+                  src={student.profileImage}
+                  alt={`${student.name || "Student"} profile`}
+                  className="absolute inset-0 h-full w-full rounded-[1.5rem] object-cover"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
+                />
+              )}
             </div>
 
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-black sm:text-3xl">
-                  {student.name ||
-                    "Student"}
+                  {student.name || "Student"}
                 </h1>
 
                 <span className="rounded-full bg-white/20 px-3 py-1 text-[10px] font-black backdrop-blur-md">
@@ -480,11 +400,7 @@ const StudentDetails = () => {
 
                 <span className="flex items-center gap-1.5">
                   <FaCalendarAlt />
-                  Joined{" "}
-                  {formatDate(
-                    student.createdAt ||
-                      student.created_at
-                  )}
+                  Joined {formatDate(student.createdAt)}
                 </span>
               </div>
             </div>
@@ -499,173 +415,54 @@ const StudentDetails = () => {
               {student.id}
             </p>
           </div>
-
         </div>
       </motion.section>
 
-      {/* =================================================
-          FINANCIAL STAT CARDS
-      ================================================= */}
+      {/* FINANCIAL STAT CARDS */}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
-        {/* INCOME */}
-
         <StatCard
           title="Monthly Income"
-          value={formatCurrency(
-            analytics.income
-          )}
+          value={formatCurrency(analytics.income)}
           icon={<FaMoneyBillWave />}
           iconBg="bg-[#E0FFFA]"
           iconColor="text-[#7AACEB]"
         />
 
-        {/* EXPENSE */}
-
         <StatCard
           title="Total Expenses"
-          value={formatCurrency(
-            analytics.totalExpenses
-          )}
+          value={formatCurrency(analytics.totalExpenses)}
           icon={<FaWallet />}
           iconBg="bg-[#FCE2DA]"
           iconColor="text-[#EF99B4]"
         />
 
-        {/* SAVINGS */}
-
         <StatCard
           title="Current Savings"
-          value={formatCurrency(
-            analytics.currentSavings
-          )}
+          value={formatCurrency(analytics.currentSavings)}
           icon={<FaPiggyBank />}
           iconBg="bg-[#E0FFFA]"
           iconColor="text-[#7AACEB]"
         />
 
-        {/* COINS */}
-
         <StatCard
           title="SpendWise Coins"
-          value={financialData.coins || 0}
+          value={financialData.coins}
           icon={<FaCoins />}
           iconBg="bg-[#FFF8DD]"
           iconColor="text-[#D4A72C]"
         />
-
       </div>
 
-      {/* =================================================
-          FINANCIAL HEALTH
-      ================================================= */}
+      {/* FINANCIAL HEALTH */}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
 
-        {/* BUDGET */}
+        {/* SAVINGS PROGRESS */}
 
         <motion.section
-          initial={{
-            opacity: 0,
-            y: 15,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          className="rounded-3xl border border-[#C6EBFD] bg-white p-6 shadow-sm"
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-[#EF99B4]">
-                Budget
-              </p>
-
-              <h2 className="mt-1 text-xl font-black text-gray-800">
-                Budget Health
-              </h2>
-            </div>
-
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FCE2DA] text-[#EF99B4]">
-              <FaWallet />
-            </div>
-          </div>
-
-          <div className="mt-6">
-            <div className="flex items-end justify-between">
-              <div>
-                <p className="text-3xl font-black text-gray-800">
-                  {Math.round(
-                    analytics.budgetPercentage
-                  )}
-                  %
-                </p>
-
-                <p className="mt-1 text-xs font-bold text-gray-400">
-                  Budget used
-                </p>
-              </div>
-
-              <div className="text-right">
-                <p className="text-sm font-black text-gray-700">
-                  {formatCurrency(
-                    analytics.totalExpenses
-                  )}
-                </p>
-
-                <p className="text-xs text-gray-400">
-                  of{" "}
-                  {formatCurrency(
-                    analytics.budget
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-5 h-4 overflow-hidden rounded-full bg-[#F1F5F8]">
-              <motion.div
-                initial={{
-                  width: 0,
-                }}
-                animate={{
-                  width: `${analytics.budgetPercentage}%`,
-                }}
-                transition={{
-                  duration: 1,
-                }}
-                className="h-full rounded-full bg-gradient-to-r from-[#7AACEB] to-[#EF99B4]"
-              />
-            </div>
-
-            <div className="mt-4 flex items-center justify-between">
-              <span className="text-xs font-bold text-gray-400">
-                Remaining
-              </span>
-
-              <span className="text-sm font-black text-[#7AACEB]">
-                {formatCurrency(
-                  analytics.remainingBudget
-                )}
-              </span>
-            </div>
-          </div>
-        </motion.section>
-
-        {/* SAVINGS */}
-
-        <motion.section
-          initial={{
-            opacity: 0,
-            y: 15,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            delay: 0.1,
-          }}
+          initial={{ opacity: 0, y: 15 }}
+          animate={{ opacity: 1, y: 0 }}
           className="rounded-3xl border border-[#C6EBFD] bg-white p-6 shadow-sm"
         >
           <div className="flex items-center justify-between">
@@ -688,71 +485,114 @@ const StudentDetails = () => {
             <div className="flex items-end justify-between">
               <div>
                 <p className="text-3xl font-black text-gray-800">
-                  {Math.round(
-                    analytics.savingsPercentage
-                  )}
-                  %
+                  {Math.round(analytics.savingsPercentage)}%
                 </p>
 
                 <p className="mt-1 text-xs font-bold text-gray-400">
-                  Goal progress
+                  Savings goal progress
                 </p>
               </div>
 
               <div className="text-right">
                 <p className="text-sm font-black text-gray-700">
-                  {formatCurrency(
-                    analytics.currentSavings
-                  )}
+                  {formatCurrency(analytics.currentSavings)}
                 </p>
 
                 <p className="text-xs text-gray-400">
-                  of{" "}
-                  {formatCurrency(
-                    analytics.savingsGoal
-                  )}
+                  of {formatCurrency(analytics.savingsGoal)}
                 </p>
               </div>
             </div>
 
             <div className="mt-5 h-4 overflow-hidden rounded-full bg-[#F1F5F8]">
               <motion.div
-                initial={{
-                  width: 0,
-                }}
+                initial={{ width: 0 }}
                 animate={{
                   width: `${analytics.savingsPercentage}%`,
                 }}
-                transition={{
-                  duration: 1,
-                  delay: 0.1,
-                }}
+                transition={{ duration: 1 }}
                 className="h-full rounded-full bg-gradient-to-r from-[#8ED8CC] to-[#7AACEB]"
               />
             </div>
 
             <div className="mt-4 flex items-center justify-between">
               <span className="text-xs font-bold text-gray-400">
-                Target
+                Savings target
               </span>
 
               <span className="text-sm font-black text-[#7AACEB]">
-                {formatCurrency(
-                  analytics.savingsGoal
-                )}
+                {formatCurrency(analytics.savingsGoal)}
               </span>
             </div>
           </div>
         </motion.section>
 
+        {/* FINANCIAL SUMMARY */}
+
+        <motion.section
+          initial={{ opacity: 0, y: 15 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.1 }}
+          className="rounded-3xl border border-[#C6EBFD] bg-white p-6 shadow-sm"
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-widest text-[#EF99B4]">
+                Financial Overview
+              </p>
+
+              <h2 className="mt-1 text-xl font-black text-gray-800">
+                Income & Spending
+              </h2>
+            </div>
+
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FCE2DA] text-[#EF99B4]">
+              <FaChartPie />
+            </div>
+          </div>
+
+          <div className="mt-6 space-y-5">
+            <SummaryRow
+              label="Monthly Income"
+              value={formatCurrency(analytics.income)}
+              color="bg-[#7AACEB]"
+              percentage={analytics.income > 0 ? 100 : 0}
+            />
+
+            <SummaryRow
+              label="Total Expenses"
+              value={formatCurrency(analytics.totalExpenses)}
+              color="bg-[#EF99B4]"
+              percentage={
+                analytics.income > 0
+                  ? Math.min(
+                      (analytics.totalExpenses / analytics.income) * 100,
+                      100
+                    )
+                  : 0
+              }
+            />
+
+            <SummaryRow
+              label="Current Savings"
+              value={formatCurrency(analytics.currentSavings)}
+              color="bg-[#8ED8CC]"
+              percentage={
+                analytics.income > 0
+                  ? Math.min(
+                      (analytics.currentSavings / analytics.income) * 100,
+                      100
+                    )
+                  : 0
+              }
+            />
+          </div>
+        </motion.section>
       </div>
 
-      {/* =================================================
-          GAMIFICATION
-      ================================================= */}
+      {/* GAMIFICATION */}
 
       <section className="rounded-3xl border border-[#C6EBFD] bg-white p-6 shadow-sm">
-
         <div className="flex items-center justify-between">
           <div>
             <p className="text-[10px] font-black uppercase tracking-widest text-[#EF99B4]">
@@ -770,58 +610,43 @@ const StudentDetails = () => {
         </div>
 
         <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
-
           <MiniStat
             icon={<FaCoins />}
-            value={
-              financialData.coins || 0
-            }
+            value={financialData.coins}
             label="Coins"
             className="text-[#D4A72C]"
           />
 
           <MiniStat
             icon={<FaFire />}
-            value={
-              financialData.streak || 0
-            }
+            value={financialData.streak}
             label="Day Streak"
             className="text-[#EF99B4]"
           />
 
           <MiniStat
             icon={<FaTrophy />}
-            value={
-              financialData.badges
-                ?.length || 0
-            }
+            value={financialData.badges.length}
             label="Badges"
             className="text-[#9B7FD4]"
           />
 
           <MiniStat
             icon={<FaCheckCircle />}
-            value={
-              financialData
-                .completedChallenges
-                ?.length || 0
-            }
+            value={financialData.completedChallenges.length}
             label="Challenges"
             className="text-[#7AACEB]"
           />
-
         </div>
 
-        {/* BADGES */}
+        {/* EARNED BADGES */}
 
         <div className="mt-6">
-
           <p className="mb-3 text-xs font-black text-gray-600">
             Earned Badges
           </p>
 
-          {financialData.badges?.length ===
-          0 ? (
+          {financialData.badges.length === 0 ? (
             <div className="rounded-2xl bg-[#F8FBFF] p-5 text-center">
               <FaTrophy className="mx-auto text-xl text-gray-300" />
 
@@ -831,185 +656,26 @@ const StudentDetails = () => {
             </div>
           ) : (
             <div className="flex flex-wrap gap-3">
-              {financialData.badges.map(
-                (badge, index) => (
-                  <div
-                    key={`${badge}-${index}`}
-                    className="flex items-center gap-2 rounded-2xl bg-[#FFF8DD] px-4 py-3"
-                  >
-                    <FaTrophy className="text-[#D4A72C]" />
+              {financialData.badges.map((badge, index) => (
+                <div
+                  key={`${badge}-${index}`}
+                  className="flex items-center gap-2 rounded-2xl bg-[#FFF8DD] px-4 py-3"
+                >
+                  <FaTrophy className="text-[#D4A72C]" />
 
-                    <span className="text-xs font-black text-gray-700">
-                      {badge}
-                    </span>
-                  </div>
-                )
-              )}
+                  <span className="text-xs font-black text-gray-700">
+                    {badge}
+                  </span>
+                </div>
+              ))}
             </div>
           )}
-
         </div>
       </section>
 
-      {/* =================================================
-          GOALS
-      ================================================= */}
+      {/* EXPENSE CATEGORY ANALYSIS */}
 
       <section className="rounded-3xl border border-[#C6EBFD] bg-white p-6 shadow-sm">
-
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-widest text-[#7AACEB]">
-              Financial Goals
-            </p>
-
-            <h2 className="mt-1 text-xl font-black text-gray-800">
-              Savings Goals
-            </h2>
-          </div>
-
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#F3EEFF] text-[#9B7FD4]">
-            <FaBullseye />
-          </div>
-        </div>
-
-        {goals.length === 0 ? (
-          <div className="mt-6 rounded-2xl bg-[#F8FBFF] p-8 text-center">
-            <FaBullseye className="mx-auto text-2xl text-gray-300" />
-
-            <p className="mt-3 text-sm font-bold text-gray-400">
-              This student has not created
-              any goals yet.
-            </p>
-          </div>
-        ) : (
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
-
-            {goals.map((goal) => {
-              const target =
-                Number(
-                  goal.targetAmount
-                ) || 0;
-
-              const saved =
-                Number(
-                  goal.savedAmount
-                ) || 0;
-
-              const progress =
-                target > 0
-                  ? Math.min(
-                      (saved / target) *
-                        100,
-                      100
-                    )
-                  : 0;
-
-              const completed =
-                saved >= target &&
-                target > 0;
-
-              return (
-                <div
-                  key={goal.id}
-                  className="rounded-2xl border border-[#EEF5F8] bg-[#F8FBFF] p-5"
-                >
-
-                  <div className="flex items-start justify-between gap-3">
-
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F3EEFF] text-[#9B7FD4]">
-                        <FaBullseye />
-                      </div>
-
-                      <div>
-                        <h3 className="text-sm font-black text-gray-700">
-                          {goal.name ||
-                            "Savings Goal"}
-                        </h3>
-
-                        <p className="mt-1 text-[10px] text-gray-400">
-                          Target:{" "}
-                          {formatCurrency(
-                            target
-                          )}
-                        </p>
-                      </div>
-                    </div>
-
-                    {completed ? (
-                      <span className="flex items-center gap-1 rounded-full bg-[#E0FFFA] px-2.5 py-1 text-[9px] font-black text-[#4BA99A]">
-                        <FaCheckCircle />
-                        Completed
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1 rounded-full bg-[#FFF8DD] px-2.5 py-1 text-[9px] font-black text-[#B58A1C]">
-                        <FaClock />
-                        In progress
-                      </span>
-                    )}
-
-                  </div>
-
-                  <div className="mt-5 flex items-center justify-between text-xs">
-                    <span className="font-bold text-gray-400">
-                      Saved
-                    </span>
-
-                    <span className="font-black text-gray-700">
-                      {formatCurrency(
-                        saved
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 h-3 overflow-hidden rounded-full bg-white">
-                    <motion.div
-                      initial={{
-                        width: 0,
-                      }}
-                      animate={{
-                        width: `${progress}%`,
-                      }}
-                      transition={{
-                        duration: 0.8,
-                      }}
-                      className="h-full rounded-full bg-gradient-to-r from-[#7AACEB] to-[#9B7FD4]"
-                    />
-                  </div>
-
-                  <div className="mt-2 text-right text-[10px] font-black text-[#7AACEB]">
-                    {Math.round(
-                      progress
-                    )}
-                    %
-                  </div>
-
-                  {goal.targetDate && (
-                    <p className="mt-3 flex items-center gap-1.5 text-[10px] font-bold text-gray-400">
-                      <FaCalendarAlt />
-                      Target date:{" "}
-                      {formatDate(
-                        goal.targetDate
-                      )}
-                    </p>
-                  )}
-
-                </div>
-              );
-            })}
-
-          </div>
-        )}
-
-      </section>
-
-      {/* =================================================
-          EXPENSE CATEGORY ANALYSIS
-      ================================================= */}
-
-      <section className="rounded-3xl border border-[#C6EBFD] bg-white p-6 shadow-sm">
-
         <div className="flex items-center justify-between">
           <div>
             <p className="text-[10px] font-black uppercase tracking-widest text-[#EF99B4]">
@@ -1036,71 +702,51 @@ const StudentDetails = () => {
           </div>
         ) : (
           <div className="mt-6 space-y-5">
+            {categoryData.map((item, index) => {
+              const max = categoryData[0]?.amount || 1;
 
-            {categoryData.map(
-              (item, index) => {
-                const max =
-                  categoryData[0]
-                    ?.amount || 1;
+              const percentage =
+                (item.amount / max) * 100;
 
-                const percentage =
-                  (item.amount / max) *
-                  100;
-
-                return (
-                  <div key={item.category}>
-                    <div className="mb-2 flex items-center justify-between">
-
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E0FFFA] text-[10px] font-black text-[#7AACEB]">
-                          {index + 1}
-                        </span>
-
-                        <span className="text-sm font-bold text-gray-600">
-                          {item.category}
-                        </span>
-                      </div>
-
-                      <span className="text-sm font-black text-gray-700">
-                        {formatCurrency(
-                          item.amount
-                        )}
+              return (
+                <div key={item.category}>
+                  <div className="mb-2 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E0FFFA] text-[10px] font-black text-[#7AACEB]">
+                        {index + 1}
                       </span>
 
+                      <span className="text-sm font-bold text-gray-600">
+                        {item.category}
+                      </span>
                     </div>
 
-                    <div className="h-3 overflow-hidden rounded-full bg-[#F1F5F8]">
-                      <motion.div
-                        initial={{
-                          width: 0,
-                        }}
-                        animate={{
-                          width: `${percentage}%`,
-                        }}
-                        transition={{
-                          duration: 0.8,
-                          delay:
-                            index * 0.05,
-                        }}
-                        className="h-full rounded-full bg-gradient-to-r from-[#7AACEB] to-[#EF99B4]"
-                      />
-                    </div>
+                    <span className="text-sm font-black text-gray-700">
+                      {formatCurrency(item.amount)}
+                    </span>
                   </div>
-                );
-              }
-            )}
 
+                  <div className="h-3 overflow-hidden rounded-full bg-[#F1F5F8]">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${percentage}%` }}
+                      transition={{
+                        duration: 0.8,
+                        delay: index * 0.05,
+                      }}
+                      className="h-full rounded-full bg-gradient-to-r from-[#7AACEB] to-[#EF99B4]"
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
-
       </section>
 
-      {/* =================================================
-          EXPENSE HISTORY
-      ================================================= */}
+      {/* EXPENSE HISTORY */}
 
       <section className="rounded-3xl border border-[#C6EBFD] bg-white p-6 shadow-sm">
-
         <div className="flex items-center justify-between">
           <div>
             <p className="text-[10px] font-black uppercase tracking-widest text-[#7AACEB]">
@@ -1117,8 +763,7 @@ const StudentDetails = () => {
           </div>
         </div>
 
-        {analytics.expenses.length ===
-        0 ? (
+        {expenses.length === 0 ? (
           <div className="mt-6 rounded-2xl bg-[#F8FBFF] p-8 text-center">
             <FaReceipt className="mx-auto text-2xl text-gray-300" />
 
@@ -1128,7 +773,6 @@ const StudentDetails = () => {
           </div>
         ) : (
           <div className="mt-6 overflow-x-auto">
-
             <table className="w-full min-w-[650px]">
               <thead>
                 <tr className="border-b border-[#EEF5F8] text-left">
@@ -1151,63 +795,48 @@ const StudentDetails = () => {
               </thead>
 
               <tbody>
-                {[...analytics.expenses]
-                  .reverse()
+                {[...expenses]
+                  .sort(
+                    (a, b) =>
+                      new Date(b.date || b.createdAt || 0) -
+                      new Date(a.date || a.createdAt || 0)
+                  )
                   .slice(0, 10)
-                  .map(
-                    (
-                      expense,
-                      index
-                    ) => (
-                      <tr
-                        key={
-                          expense.id ||
-                          index
-                        }
-                        className="border-b border-[#F2F6F8] last:border-0"
-                      >
-                        <td className="py-4">
-                          <span className="rounded-xl bg-[#E0FFFA] px-3 py-2 text-[10px] font-black text-[#7AACEB]">
-                            {expense.category ||
-                              "Other"}
-                          </span>
-                        </td>
+                  .map((expense, index) => (
+                    <tr
+                      key={expense.id || expense._id || index}
+                      className="border-b border-[#F2F6F8] last:border-0"
+                    >
+                      <td className="py-4">
+                        <span className="rounded-xl bg-[#E0FFFA] px-3 py-2 text-[10px] font-black text-[#7AACEB]">
+                          {expense.category || "Other"}
+                        </span>
+                      </td>
 
-                        <td className="py-4 text-xs font-bold text-gray-600">
-                          {expense.description ||
-                            expense.title ||
-                            "Expense"}
-                        </td>
+                      <td className="py-4 text-xs font-bold text-gray-600">
+                        {expense.description || "Expense"}
+                      </td>
 
-                        <td className="py-4 text-xs text-gray-400">
-                          {formatDate(
-                            expense.date ||
-                              expense.createdAt
-                          )}
-                        </td>
+                      <td className="py-4 text-xs text-gray-400">
+                        {formatDate(
+                          expense.date || expense.createdAt
+                        )}
+                      </td>
 
-                        <td className="py-4 text-right text-sm font-black text-[#EF99B4]">
-                          {formatCurrency(
-                            expense.amount
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  )}
+                      <td className="py-4 text-right text-sm font-black text-[#EF99B4]">
+                        {formatCurrency(expense.amount)}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
-
           </div>
         )}
-
       </section>
 
-      {/* =================================================
-          ACCOUNT INFORMATION
-      ================================================= */}
+      {/* ACCOUNT INFORMATION */}
 
       <section className="rounded-3xl border border-[#C6EBFD] bg-gradient-to-r from-[#F8FBFF] via-white to-[#FFF9FC] p-6 shadow-sm">
-
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E0FFFA] text-[#7AACEB]">
             <FaUserGraduate />
@@ -1225,49 +854,34 @@ const StudentDetails = () => {
         </div>
 
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-
           <InfoItem
             label="Name"
-            value={
-              student.name ||
-              "Not available"
-            }
+            value={student.name || "Not available"}
           />
 
           <InfoItem
             label="Email"
-            value={
-              student.email ||
-              "Not available"
-            }
+            value={student.email || "Not available"}
           />
 
           <InfoItem
             label="Student ID"
-            value={
-              student.id ||
-              "Not available"
-            }
+            value={student.id || "Not available"}
           />
 
           <InfoItem
             label="Joined"
-            value={formatDate(
-              student.createdAt ||
-                student.created_at
-            )}
+            value={formatDate(student.createdAt)}
           />
-
         </div>
       </section>
-
     </div>
   );
 };
 
-/* =====================================================
-   STAT CARD
-===================================================== */
+// =========================================
+// STAT CARD
+// =========================================
 
 const StatCard = ({
   title,
@@ -1275,85 +889,104 @@ const StatCard = ({
   icon,
   iconBg,
   iconColor,
-}) => {
-  return (
-    <motion.div
-      whileHover={{
-        y: -5,
-      }}
-      className="rounded-3xl border border-[#C6EBFD] bg-white p-5 shadow-sm"
-    >
-      <div className="flex items-start justify-between gap-3">
+}) => (
+  <motion.div
+    whileHover={{ y: -5 }}
+    className="rounded-3xl border border-[#C6EBFD] bg-white p-5 shadow-sm"
+  >
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <p className="text-[10px] font-black uppercase tracking-wider text-gray-400">
+          {title}
+        </p>
 
-        <div className="min-w-0">
-          <p className="text-[10px] font-black uppercase tracking-wider text-gray-400">
-            {title}
-          </p>
-
-          <h2 className="mt-2 truncate text-2xl font-black text-gray-800">
-            {value}
-          </h2>
-        </div>
-
-        <div
-          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${iconBg} ${iconColor}`}
-        >
-          {icon}
-        </div>
-
+        <h2 className="mt-2 truncate text-2xl font-black text-gray-800">
+          {value}
+        </h2>
       </div>
-    </motion.div>
-  );
-};
 
-/* =====================================================
-   MINI STAT
-===================================================== */
+      <div
+        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${iconBg} ${iconColor}`}
+      >
+        {icon}
+      </div>
+    </div>
+  </motion.div>
+);
+
+// =========================================
+// MINI STAT
+// =========================================
 
 const MiniStat = ({
   icon,
   value,
   label,
   className,
-}) => {
-  return (
-    <div className="rounded-2xl bg-[#F8FBFF] p-4 text-center">
-      <div
-        className={`mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-white ${className}`}
-      >
-        {icon}
-      </div>
-
-      <p className="mt-3 text-lg font-black text-gray-700">
-        {value}
-      </p>
-
-      <p className="mt-1 text-[9px] font-black uppercase tracking-wider text-gray-400">
-        {label}
-      </p>
+}) => (
+  <div className="rounded-2xl bg-[#F8FBFF] p-4 text-center">
+    <div
+      className={`mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-white ${className}`}
+    >
+      {icon}
     </div>
-  );
-};
 
-/* =====================================================
-   INFO ITEM
-===================================================== */
+    <p className="mt-3 text-lg font-black text-gray-700">
+      {value}
+    </p>
 
-const InfoItem = ({
+    <p className="mt-1 text-[9px] font-black uppercase tracking-wider text-gray-400">
+      {label}
+    </p>
+  </div>
+);
+
+// =========================================
+// SUMMARY ROW
+// =========================================
+
+const SummaryRow = ({
   label,
   value,
-}) => {
-  return (
-    <div className="rounded-2xl bg-white p-4">
-      <p className="text-[9px] font-black uppercase tracking-wider text-gray-400">
+  color,
+  percentage,
+}) => (
+  <div>
+    <div className="mb-2 flex items-center justify-between">
+      <span className="text-xs font-bold text-gray-500">
         {label}
-      </p>
+      </span>
 
-      <p className="mt-2 break-words text-sm font-black text-gray-700">
+      <span className="text-sm font-black text-gray-700">
         {value}
-      </p>
+      </span>
     </div>
-  );
-};
+
+    <div className="h-3 overflow-hidden rounded-full bg-[#F1F5F8]">
+      <motion.div
+        initial={{ width: 0 }}
+        animate={{ width: `${percentage}%` }}
+        transition={{ duration: 0.8 }}
+        className={`h-full rounded-full ${color}`}
+      />
+    </div>
+  </div>
+);
+
+// =========================================
+// INFO ITEM
+// =========================================
+
+const InfoItem = ({ label, value }) => (
+  <div className="rounded-2xl bg-white p-4">
+    <p className="text-[9px] font-black uppercase tracking-wider text-gray-400">
+      {label}
+    </p>
+
+    <p className="mt-2 break-words text-sm font-black text-gray-700">
+      {value}
+    </p>
+  </div>
+);
 
 export default StudentDetails;

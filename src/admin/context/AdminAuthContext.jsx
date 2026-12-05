@@ -1,198 +1,318 @@
+
 import React, {
-    createContext,
-    useContext,
-    useEffect,
-    useState,
-  } from "react";
-  
-  const AdminAuthContext = createContext(null);
-  
-  const ADMIN_SESSION_KEY = "spendwise_admin_current_user";
-  const ADMIN_PASSWORD_KEY = "spendwise_admin_password";
-  
-  const DEFAULT_ADMIN = {
-    id: "admin_001",
-    name: "SpendWise Admin",
-    email: "admin@spendwise.com",
-    role: "admin",
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+
+const AdminAuthContext = createContext(null);
+
+// ==========================================
+// ADMIN SESSION STORAGE
+// ==========================================
+
+const ADMIN_TOKEN_KEY = "spendwise_admin_token";
+const ADMIN_SESSION_KEY = "spendwise_admin_current_user";
+
+const API_URL = "/api";
+
+// ==========================================
+// ADMIN AUTH PROVIDER
+// ==========================================
+
+export const AdminAuthProvider = ({ children }) => {
+  const [admin, setAdmin] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  // ==========================================
+  // CLEAR ADMIN SESSION
+  // ==========================================
+
+  const clearAdminSession = () => {
+    sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+    sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    setAdmin(null);
   };
-  
-  const DEFAULT_PASSWORD = "admin123";
-  
-  export const AdminAuthProvider = ({ children }) => {
-    const [admin, setAdmin] = useState(null);
-    const [loading, setLoading] = useState(true);
-  
-    /* ===============================
-        RESTORE ADMIN SESSION
-    =============================== */
-  
-    useEffect(() => {
+
+  // ==========================================
+  // RESTORE ADMIN SESSION
+  // ==========================================
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const restoreAdminSession = async () => {
+      const token = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+
+      if (!token) {
+        if (isMounted) {
+          setLoading(false);
+        }
+        return;
+      }
+
       try {
-        const savedAdmin = localStorage.getItem(ADMIN_SESSION_KEY);
-  
-        if (savedAdmin) {
-          const parsedAdmin = JSON.parse(savedAdmin);
-  
-          if (parsedAdmin?.id && parsedAdmin?.email) {
-            setAdmin(parsedAdmin);
-          } else {
-            localStorage.removeItem(ADMIN_SESSION_KEY);
+        const response = await fetch(`${API_URL}/admin/profile`, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success || !data.admin) {
+          if (isMounted) {
+            clearAdminSession();
           }
+          return;
+        }
+
+        const adminId = data.admin.id || data.admin._id;
+
+        if (!adminId) {
+          if (isMounted) {
+            clearAdminSession();
+          }
+          return;
+        }
+
+        const verifiedAdmin = {
+          id: String(adminId),
+          name: data.admin.name,
+          email: data.admin.email,
+          role: "admin",
+        };
+
+        if (isMounted) {
+          sessionStorage.setItem(
+            ADMIN_SESSION_KEY,
+            JSON.stringify(verifiedAdmin)
+          );
+
+          setAdmin(verifiedAdmin);
         }
       } catch (error) {
-        console.error("Failed to restore admin session:", error);
-        localStorage.removeItem(ADMIN_SESSION_KEY);
+        console.error("Admin session restoration failed:", error);
+
+        // Keep the token if the server is temporarily unavailable.
       } finally {
-        setLoading(false);
+        if (isMounted) {
+          setLoading(false);
+        }
       }
-    }, []);
-  
-    /* ===============================
-        ADMIN LOGIN
-    =============================== */
-  
-    const loginAdmin = (email, password) => {
-      const cleanEmail = email?.trim().toLowerCase();
-  
-      if (!cleanEmail || !password) {
-        return {
-          success: false,
-          message: "Please enter email and password.",
-        };
-      }
-  
-      const savedPassword =
-        localStorage.getItem(ADMIN_PASSWORD_KEY) ||
-        DEFAULT_PASSWORD;
-  
-      if (
-        cleanEmail !== DEFAULT_ADMIN.email ||
-        password !== savedPassword
-      ) {
-        return {
-          success: false,
-          message: "Invalid admin email or password.",
-        };
-      }
-  
-      const loggedInAdmin = {
-        ...DEFAULT_ADMIN,
-        email: cleanEmail,
+    };
+
+    restoreAdminSession();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // ==========================================
+  // ADMIN LOGIN
+  // ==========================================
+
+  const loginAdmin = async (email, password) => {
+    const cleanEmail =
+      typeof email === "string"
+        ? email.trim().toLowerCase()
+        : "";
+
+    if (!cleanEmail || !password) {
+      return {
+        success: false,
+        message: "Please enter email and password.",
       };
-  
-      localStorage.setItem(
+    }
+
+    try {
+      const response = await fetch(`${API_URL}/admin/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: cleanEmail,
+          password,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        return {
+          success: false,
+          message: data.message || "Invalid admin email or password.",
+        };
+      }
+
+      const adminId = data.admin?.id || data.admin?._id;
+
+      if (!data.token || !adminId) {
+        return {
+          success: false,
+          message: "Invalid server response.",
+        };
+      }
+
+      const loggedInAdmin = {
+        id: String(adminId),
+        name: data.admin.name,
+        email: data.admin.email,
+        role: "admin",
+      };
+
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+
+      sessionStorage.setItem(
         ADMIN_SESSION_KEY,
         JSON.stringify(loggedInAdmin)
       );
-  
+
       setAdmin(loggedInAdmin);
-  
+      setLoading(false);
+
       return {
         success: true,
-        message: "Admin login successful.",
+        message: data.message || "Admin login successful.",
         admin: loggedInAdmin,
       };
-    };
-  
-    /* ===============================
-        CHANGE ADMIN PASSWORD
-    =============================== */
-  
-    const changeAdminPassword = (
-      currentPassword,
-      newPassword
-    ) => {
-      const savedPassword =
-        localStorage.getItem(ADMIN_PASSWORD_KEY) ||
-        DEFAULT_PASSWORD;
-  
-      if (currentPassword !== savedPassword) {
-        return {
-          success: false,
-          message: "Current password is incorrect.",
-        };
-      }
-  
-      if (!newPassword) {
-        return {
-          success: false,
-          message: "Please enter a new password.",
-        };
-      }
-  
-      if (newPassword.length < 6) {
-        return {
-          success: false,
-          message:
-            "New password must contain at least 6 characters.",
-        };
-      }
-  
-      if (currentPassword === newPassword) {
-        return {
-          success: false,
-          message:
-            "New password must be different from the current password.",
-        };
-      }
-  
-      localStorage.setItem(
-        ADMIN_PASSWORD_KEY,
-        newPassword
+    } catch (error) {
+      console.error("Admin Login Error:", error);
+
+      return {
+        success: false,
+        message: "Unable to connect to server. Please try again.",
+      };
+    }
+  };
+
+  // ==========================================
+  // CHANGE ADMIN PASSWORD
+  // ==========================================
+
+  const changeAdminPassword = async (
+    currentPassword,
+    newPassword
+  ) => {
+    if (!currentPassword || !newPassword) {
+      return {
+        success: false,
+        message: "Please enter both passwords.",
+      };
+    }
+
+    if (newPassword.length < 8) {
+      return {
+        success: false,
+        message: "New password must contain at least 8 characters.",
+      };
+    }
+
+    if (currentPassword === newPassword) {
+      return {
+        success: false,
+        message:
+          "New password must be different from the current password.",
+      };
+    }
+
+    const token = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+
+    if (!token) {
+      return {
+        success: false,
+        message: "Admin session expired. Please log in again.",
+      };
+    }
+
+    try {
+      const response = await fetch(
+        `${API_URL}/admin/change-password`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            currentPassword,
+            newPassword,
+          }),
+        }
       );
-  
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        return {
+          success: false,
+          message: data.message || "Password change failed.",
+        };
+      }
+
       return {
         success: true,
-        message: "Admin password changed successfully.",
+        message:
+          data.message || "Admin password changed successfully.",
       };
-    };
-  
-    /* ===============================
-        ADMIN LOGOUT
-    =============================== */
-  
-    const logoutAdmin = () => {
-      localStorage.removeItem(ADMIN_SESSION_KEY);
-      setAdmin(null);
-    };
-  
-    /* ===============================
-        AUTH STATUS
-    =============================== */
-  
-    const isAdminAuthenticated = Boolean(admin);
-  
-    const value = {
-      admin,
-      loading,
-      loginAdmin,
-      logoutAdmin,
-      changeAdminPassword,
-      isAdminAuthenticated,
-    };
-  
-    return (
-      <AdminAuthContext.Provider value={value}>
-        {children}
-      </AdminAuthContext.Provider>
-    );
-  };
-  
-  /* ===============================
-      CUSTOM HOOK
-  =============================== */
-  
-  export const useAdminAuth = () => {
-    const context = useContext(AdminAuthContext);
-  
-    if (!context) {
-      throw new Error(
-        "useAdminAuth must be used inside AdminAuthProvider."
-      );
+    } catch (error) {
+      console.error("Admin Password Change Error:", error);
+
+      return {
+        success: false,
+        message: "Unable to connect to server. Please try again.",
+      };
     }
-  
-    return context;
   };
-  
-  export default AdminAuthContext;
+
+  // ==========================================
+  // ADMIN LOGOUT
+  // ==========================================
+
+  const logoutAdmin = () => {
+    clearAdminSession();
+  };
+
+  // ==========================================
+  // AUTH STATUS
+  // ==========================================
+
+  const isAdminAuthenticated = Boolean(admin);
+
+  const value = {
+    admin,
+    loading,
+    loginAdmin,
+    logoutAdmin,
+    changeAdminPassword,
+    isAdminAuthenticated,
+  };
+
+  return (
+    <AdminAuthContext.Provider value={value}>
+      {children}
+    </AdminAuthContext.Provider>
+  );
+};
+
+// ==========================================
+// CUSTOM ADMIN AUTH HOOK
+// ==========================================
+
+export const useAdminAuth = () => {
+  const context = useContext(AdminAuthContext);
+
+  if (!context) {
+    throw new Error(
+      "useAdminAuth must be used inside AdminAuthProvider."
+    );
+  }
+
+  return context;
+};
+
+export default AdminAuthContext;

@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   FaBullseye,
@@ -15,54 +16,174 @@ import {
 
 import { useAuth } from "../../context/AuthContext";
 import { useExpenses } from "../../context/ExpenseContext";
+import { addActivityLog } from "../../utils/activityLogger";
 
 const Goals = () => {
+  const goalFormRef = useRef(null);
   const { user } = useAuth();
 
   const {
     monthlyIncome,
     currentSavings,
-    addCoins,
+    refreshCoins,
   } = useExpenses();
 
-  const storageKey = user
-    ? `spendwise_goals_${user.id}`
-    : null;
+  // ==========================================
+  // STATES
+  // ==========================================
 
-  const [goals, setGoals] = useState(() => {
-    if (!user) return [];
-
-    try {
-      const savedGoals = localStorage.getItem(
-        `spendwise_goals_${user.id}`
-      );
-
-      return savedGoals ? JSON.parse(savedGoals) : [];
-    } catch (error) {
-      console.error("Failed to load goals:", error);
-      return [];
-    }
-  });
+  const [goals, setGoals] = useState([]);
 
   const [showForm, setShowForm] = useState(false);
+  useEffect(() => {
+    if (showForm) {
+      const timer = setTimeout(() => {
+        goalFormRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }, 400);
+  
+      return () => clearTimeout(timer);
+    }
+  }, [showForm]);
 
   const [goalName, setGoalName] = useState("");
   const [targetAmount, setTargetAmount] = useState("");
   const [savedAmount, setSavedAmount] = useState("");
   const [targetDate, setTargetDate] = useState("");
 
-  const saveGoals = (updatedGoals) => {
-    setGoals(updatedGoals);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
 
-    if (storageKey) {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify(updatedGoals)
+  const [deletingGoalId, setDeletingGoalId] = useState(null);
+  const [completingGoalId, setCompletingGoalId] = useState(null);
+
+  const [error, setError] = useState("");
+
+  // ==========================================
+  // GOAL ID HELPER
+  // ==========================================
+
+  const getGoalId = (goal) =>
+    String(goal?._id || goal?.id || "");
+
+  // ==========================================
+  // AUTHENTICATED API REQUEST
+  // ==========================================
+
+  const goalsRequest = async (url, options = {}) => {
+    const token = localStorage.getItem("spendwise_token");
+
+    if (!token) {
+      throw new Error("Please login again.");
+    }
+
+    const response = await fetch(`/api${url}`, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        ...options.headers,
+      },
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok || data.success === false) {
+      throw new Error(
+        data.message || "Unable to complete request."
       );
+    }
+
+    return data;
+  };
+
+  // ==========================================
+  // DISPATCH GOAL UPDATE EVENT
+  // ==========================================
+
+  const notifyGoalsUpdated = () => {
+    window.dispatchEvent(
+      new CustomEvent("spendwise-goals-updated")
+    );
+  };
+
+  // ==========================================
+  // LOAD GOALS FROM MONGODB
+  // ==========================================
+
+  const loadGoals = async () => {
+    if (!user?.id) {
+      setGoals([]);
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    setError("");
+
+    try {
+      const data = await goalsRequest("/goals");
+
+      const serverGoals = Array.isArray(data.goals)
+        ? data.goals
+        : [];
+
+      setGoals(serverGoals);
+    } catch (error) {
+      console.error("Failed to load goals:", error);
+      setError(error.message || "Unable to load goals.");
+    } finally {
+      setIsLoading(false);
     }
   };
 
-  const addGoal = (event) => {
+  useEffect(() => {
+    let cancelled = false;
+
+    const fetchGoals = async () => {
+      if (!user?.id) {
+        setGoals([]);
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+      setError("");
+
+      try {
+        const data = await goalsRequest("/goals");
+
+        if (cancelled) return;
+
+        setGoals(
+          Array.isArray(data.goals) ? data.goals : []
+        );
+      } catch (error) {
+        if (!cancelled) {
+          console.error("Failed to load goals:", error);
+          setError(error.message || "Unable to load goals.");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    fetchGoals();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  // ==========================================
+  // ADD GOAL - MONGODB
+  // ==========================================
+
+  const addGoal = async (event) => {
     event.preventDefault();
 
     const cleanName = goalName.trim();
@@ -71,57 +192,235 @@ const Goals = () => {
 
     if (
       !cleanName ||
+      !Number.isFinite(target) ||
       target <= 0 ||
+      !Number.isFinite(saved) ||
       saved < 0 ||
+      saved > target ||
       !targetDate
+    ) {
+      setError(
+        "Please enter valid goal details. Saved amount cannot exceed the target."
+      );
+      return;
+    }
+
+    if (!user?.id) {
+      setError("Please login again.");
+      return;
+    }
+
+    setIsSaving(true);
+    setError("");
+
+    try {
+      const data = await goalsRequest("/goals", {
+        method: "POST",
+        body: JSON.stringify({
+          name: cleanName,
+          targetAmount: target,
+          savedAmount: saved,
+          targetDate,
+        }),
+      });
+
+      const savedGoal = data.goal || data.savedGoal;
+
+      if (!savedGoal) {
+        throw new Error(
+          "Server did not return the saved goal."
+        );
+      }
+
+      setGoals((previous) => [
+        savedGoal,
+        ...previous,
+      ]);
+
+      notifyGoalsUpdated();
+
+      // Activity logging should not undo a successful goal save.
+      try {
+        await addActivityLog({
+          type: "goal",
+          title: "Goal Created",
+          message: `Student created a new goal: ${cleanName}`,
+          user,
+          extra: {
+            action: "create",
+            goalName: cleanName,
+            targetAmount: target,
+          },
+        });
+      } catch (activityError) {
+        console.error(
+          "Goal activity logging failed:",
+          activityError
+        );
+      }
+
+      setGoalName("");
+      setTargetAmount("");
+      setSavedAmount("");
+      setTargetDate("");
+      setShowForm(false);
+    } catch (error) {
+      console.error("Failed to create goal:", error);
+      setError(error.message || "Unable to create goal.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // ==========================================
+  // DELETE GOAL - MONGODB
+  // ==========================================
+
+  const deleteGoal = async (id) => {
+    const goalToDelete = goals.find(
+      (goal) => getGoalId(goal) === String(id)
+    );
+
+    if (!goalToDelete || deletingGoalId) return;
+
+    setDeletingGoalId(String(id));
+    setError("");
+
+    try {
+      await goalsRequest(`/goals/${id}`, {
+        method: "DELETE",
+      });
+
+      setGoals((previous) =>
+        previous.filter(
+          (goal) => getGoalId(goal) !== String(id)
+        )
+      );
+
+      notifyGoalsUpdated();
+
+      try {
+        await addActivityLog({
+          type: "goal",
+          title: "Goal Deleted",
+          message: `Student deleted the goal: ${goalToDelete.name}`,
+          user,
+          extra: {
+            action: "delete",
+            goalName: goalToDelete.name,
+            targetAmount: goalToDelete.targetAmount,
+          },
+        });
+      } catch (activityError) {
+        console.error(
+          "Goal deletion activity logging failed:",
+          activityError
+        );
+      }
+    } catch (error) {
+      console.error("Failed to delete goal:", error);
+      setError(error.message || "Unable to delete goal.");
+    } finally {
+      setDeletingGoalId(null);
+    }
+  };
+
+  // ==========================================
+  // COMPLETE GOAL - MONGODB
+  // AWARD 50 COINS ONLY ONCE
+  // ==========================================
+
+  const completeGoal = async (id) => {
+    const goalToComplete = goals.find(
+      (goal) => getGoalId(goal) === String(id)
+    );
+
+    if (!goalToComplete || completingGoalId) return;
+
+    if (
+      goalToComplete.completed ||
+      Number(goalToComplete.savedAmount) >=
+        Number(goalToComplete.targetAmount)
     ) {
       return;
     }
 
-    const newGoal = {
-      id: crypto.randomUUID(),
-      name: cleanName,
-      targetAmount: target,
-      savedAmount: Math.min(saved, target),
-      targetDate,
-      createdAt: new Date().toISOString(),
-    };
+    setCompletingGoalId(String(id));
+    setError("");
 
-    saveGoals([...goals, newGoal]);
+    try {
+      const data = await goalsRequest(
+        `/goals/${id}/complete`,
+        {
+          method: "PUT",
+        }
+      );
 
-    setGoalName("");
-    setTargetAmount("");
-    setSavedAmount("");
-    setTargetDate("");
-    setShowForm(false);
-  };
+      const updatedGoal = data.goal || data.updatedGoal;
 
-  const deleteGoal = (id) => {
-    const updatedGoals = goals.filter(
-      (goal) => goal.id !== id
-    );
-
-    saveGoals(updatedGoals);
-  };
-
-  const completeGoal = (id) => {
-    const updatedGoals = goals.map((goal) => {
-      if (goal.id !== id) {
-        return goal;
+      if (!updatedGoal) {
+        throw new Error(
+          "Server did not return the completed goal."
+        );
       }
 
-      return {
-        ...goal,
-        savedAmount: goal.targetAmount,
-      };
-    });
+      setGoals((previous) =>
+        previous.map((goal) =>
+          getGoalId(goal) === String(id)
+            ? updatedGoal
+            : goal
+        )
+      );
 
-    saveGoals(updatedGoals);
+      notifyGoalsUpdated();
 
-    if (addCoins) {
-      addCoins(50);
+      // Backend already awarded coins.
+      // Only refresh the frontend balance.
+      const coinResult = await refreshCoins();
+
+      if (!coinResult?.success) {
+        console.error(
+          "Goal completed, but coin balance refresh failed:",
+          coinResult?.message
+        );
+      }
+
+      const coinsEarned = Number(data.coinsEarned) || 0;
+
+      // Log the reward only when the backend confirms
+      // that coins were actually awarded.
+      if (coinsEarned > 0) {
+        try {
+          await addActivityLog({
+            type: "goal",
+            title: "Goal Completed",
+            message: `Student completed the goal: ${goalToComplete.name}`,
+            user,
+            extra: {
+              action: "complete",
+              goalName: goalToComplete.name,
+              targetAmount: goalToComplete.targetAmount,
+              coinsEarned,
+            },
+          });
+        } catch (activityError) {
+          console.error(
+            "Goal completion activity logging failed:",
+            activityError
+          );
+        }
+      }
+    } catch (error) {
+      console.error("Failed to complete goal:", error);
+      setError(error.message || "Unable to complete goal.");
+    } finally {
+      setCompletingGoalId(null);
     }
   };
+
+  // ==========================================
+  // TOTAL TARGET
+  // ==========================================
 
   const totalTarget = useMemo(() => {
     return goals.reduce(
@@ -130,6 +429,10 @@ const Goals = () => {
       0
     );
   }, [goals]);
+
+  // ==========================================
+  // TOTAL SAVED
+  // ==========================================
 
   const totalSaved = useMemo(() => {
     return goals.reduce(
@@ -141,8 +444,9 @@ const Goals = () => {
 
   const completedGoals = goals.filter(
     (goal) =>
+      goal.completed ||
       Number(goal.savedAmount) >=
-      Number(goal.targetAmount)
+        Number(goal.targetAmount)
   ).length;
 
   const overallProgress =
@@ -152,6 +456,10 @@ const Goals = () => {
           100
         )
       : 0;
+
+  // ==========================================
+  // QUICK SUGGESTIONS
+  // ==========================================
 
   const quickSuggestions = [
     {
@@ -177,10 +485,15 @@ const Goals = () => {
     },
   ];
 
+  // ==========================================
+  // UI
+  // ==========================================
+
   return (
     <div className="mx-auto max-w-7xl space-y-6 py-6">
 
       {/* HERO */}
+
       <motion.section
         initial={{ opacity: 0, y: 25 }}
         animate={{ opacity: 1, y: 0 }}
@@ -219,11 +532,12 @@ const Goals = () => {
       </motion.section>
 
       {/* SUMMARY */}
+
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
 
         <SummaryCard
           title="Active Goals"
-          value={goals.length}
+          value={goals.length - completedGoals}
           icon={<FaBullseye />}
           iconClass="bg-[#FCE2DA] text-[#EF99B4]"
         />
@@ -252,6 +566,7 @@ const Goals = () => {
       </section>
 
       {/* OVERALL PROGRESS */}
+
       <motion.section
         initial={{ opacity: 0, scale: 0.97 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -285,9 +600,29 @@ const Goals = () => {
         </div>
       </motion.section>
 
+      {/* ERROR MESSAGE */}
+
+      {error && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm font-medium text-red-600">
+            {error}
+          </p>
+
+          <button
+            onClick={loadGoals}
+            disabled={isLoading}
+            className="rounded-xl bg-red-100 px-4 py-2 text-xs font-bold text-red-700 disabled:opacity-50"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* ADD GOAL FORM */}
+
       {showForm && (
         <motion.section
+        ref={goalFormRef}
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           className="rounded-3xl border border-white/70 bg-white/80 p-6 shadow-xl backdrop-blur-xl"
@@ -341,16 +676,18 @@ const Goals = () => {
             <div className="flex flex-col gap-3 pt-2 sm:flex-row md:col-span-2">
               <button
                 type="submit"
-                className="flex items-center justify-center gap-2 rounded-2xl bg-[#7AACEB] px-5 py-3 text-sm font-bold text-white shadow-md hover:opacity-90"
+                disabled={isSaving}
+                className="flex items-center justify-center gap-2 rounded-2xl bg-[#7AACEB] px-5 py-3 text-sm font-bold text-white shadow-md hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <FaPlus />
-                Add Goal
+                {isSaving ? "Saving..." : "Add Goal"}
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowForm(false)}
-                className="rounded-2xl border border-[#E5E7EB] bg-white px-5 py-3 text-sm font-bold text-[#6B7280]"
+                disabled={isSaving}
+                className="rounded-2xl border border-[#E5E7EB] bg-white px-5 py-3 text-sm font-bold text-[#6B7280] disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -360,18 +697,37 @@ const Goals = () => {
       )}
 
       {/* GOALS */}
-      <section>
-        <div className="mb-4">
-          <h2 className="text-xl font-black text-[#374151]">
-            Your Goals
-          </h2>
 
-          <p className="mt-1 text-sm text-[#9CA3AF]">
-            Track every goal and watch your progress grow.
-          </p>
+      <section>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-black text-[#374151]">
+              Your Goals
+            </h2>
+
+            <p className="mt-1 text-sm text-[#9CA3AF]">
+              Track every goal and watch your progress grow.
+            </p>
+          </div>
+
+          <button
+            onClick={loadGoals}
+            disabled={isLoading}
+            className="rounded-xl border border-[#C6EBFD] bg-white px-3 py-2 text-xs font-bold text-[#7AACEB] disabled:opacity-50"
+          >
+            {isLoading ? "Loading..." : "Refresh"}
+          </button>
         </div>
 
-        {goals.length === 0 ? (
+        {isLoading ? (
+          <div className="rounded-3xl bg-white/75 p-10 text-center shadow-lg">
+            <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#C6EBFD] border-t-[#7AACEB]" />
+
+            <p className="mt-4 text-sm font-semibold text-[#9CA3AF]">
+              Loading your goals...
+            </p>
+          </div>
+        ) : goals.length === 0 ? (
           <motion.div
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
@@ -400,6 +756,8 @@ const Goals = () => {
         ) : (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             {goals.map((goal, index) => {
+              const goalId = getGoalId(goal);
+
               const progress =
                 Number(goal.targetAmount) > 0
                   ? Math.min(
@@ -410,7 +768,8 @@ const Goals = () => {
                     )
                   : 0;
 
-              const completed = progress >= 100;
+              const completed =
+                Boolean(goal.completed) || progress >= 100;
 
               const remaining = Math.max(
                 Number(goal.targetAmount) -
@@ -420,7 +779,7 @@ const Goals = () => {
 
               return (
                 <motion.div
-                  key={goal.id}
+                  key={goalId}
                   initial={{
                     opacity: 0,
                     y: 20,
@@ -472,13 +831,19 @@ const Goals = () => {
                     </div>
 
                     <button
-                      onClick={() =>
-                        deleteGoal(goal.id)
+                      onClick={() => deleteGoal(goalId)}
+                      disabled={
+                        deletingGoalId === goalId ||
+                        completingGoalId === goalId
                       }
-                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF1F2] text-[#EB5757] hover:bg-[#FFE4E6]"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF1F2] text-[#EB5757] hover:bg-[#FFE4E6] disabled:cursor-not-allowed disabled:opacity-50"
                       aria-label={`Delete ${goal.name}`}
                     >
-                      <FaTrash className="text-xs" />
+                      {deletingGoalId === goalId ? (
+                        <span className="text-xs">...</span>
+                      ) : (
+                        <FaTrash className="text-xs" />
+                      )}
                     </button>
 
                   </div>
@@ -557,13 +922,17 @@ const Goals = () => {
 
                   {!completed && (
                     <button
-                      onClick={() =>
-                        completeGoal(goal.id)
+                      onClick={() => completeGoal(goalId)}
+                      disabled={
+                        completingGoalId === goalId ||
+                        deletingGoalId === goalId
                       }
-                      className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-[#C6EBFD] bg-[#E0FFFA] px-4 py-3 text-xs font-bold text-[#374151] hover:bg-[#C6EBFD]"
+                      className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-[#C6EBFD] bg-[#E0FFFA] px-4 py-3 text-xs font-bold text-[#374151] hover:bg-[#C6EBFD] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <FaCheckCircle />
-                      Mark as Completed
+                      {completingGoalId === goalId
+                        ? "Completing..."
+                        : "Mark as Completed"}
                     </button>
                   )}
                 </motion.div>
@@ -574,6 +943,7 @@ const Goals = () => {
       </section>
 
       {/* QUICK SUGGESTIONS */}
+
       <section>
         <div className="mb-4">
           <h2 className="text-xl font-black text-[#374151]">
@@ -628,6 +998,7 @@ const Goals = () => {
       </section>
 
       {/* SMART TIP */}
+
       <motion.section
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
@@ -728,3 +1099,4 @@ const InputField = ({
 };
 
 export default Goals;
+

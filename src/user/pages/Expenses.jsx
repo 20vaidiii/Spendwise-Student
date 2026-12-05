@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 
 import {
   FaPlus,
@@ -19,108 +20,322 @@ import {
   FaMobileAlt,
   FaBook,
   FaEllipsisH,
-  FaCalendarAlt,
   FaTimes,
+  FaCalendarAlt,
+  FaCoins,
+  FaImage,
+  FaEye,
+  FaFolderOpen,
+  FaCloudUploadAlt,
+  FaEdit,
+  FaSave,
 } from "react-icons/fa";
 
 import { useExpenses } from "../../context/ExpenseContext";
 import { useAuth } from "../../context/AuthContext";
+import ReceiptScanner from "../../components/receipt/ReceiptScanner";
+import VoiceExpenseInput from "../../components/voice/VoiceExpenseInput";
+
+import {
+  saveReceipt,
+  getUserReceipts,
+  deleteUserReceipt,
+} from "../../utils/receiptDB";
+
+// Expense categories
+const categories = [
+  { name: "Food", icon: FaUtensils, color: "#F59E0B" },
+  { name: "Transport", icon: FaBus, color: "#3B82F6" },
+  { name: "Shopping", icon: FaShoppingBag, color: "#EC4899" },
+  { name: "Entertainment", icon: FaGamepad, color: "#8B5CF6" },
+  { name: "Education", icon: FaGraduationCap, color: "#10B981" },
+  { name: "Hostel/Rent", icon: FaHome, color: "#F97316" },
+  { name: "Electricity", icon: FaBolt, color: "#EAB308" },
+  { name: "Mobile Recharge", icon: FaMobileAlt, color: "#06B6D4" },
+  { name: "Stationery", icon: FaBook, color: "#6366F1" },
+  { name: "Other", icon: FaEllipsisH, color: "#64748B" },
+];
+
+const formatCurrency = (amount) =>
+  `₹${Number(amount || 0).toLocaleString("en-IN", {
+    maximumFractionDigits: 2,
+  })}`;
+
+const getUserIdentifier = (user) =>
+  user?.uuid || user?.id || user?.uid || user?._id || user?.email || null;
+
+const getExpenseId = (expense) =>
+  expense?._id || expense?.id || null;
+
+// MongoDB receipt ID
+const getReceiptId = (receipt) =>
+  receipt?._id || receipt?.id || null;
+
+// Cloudinary image URL
+const getReceiptImage = (receipt) =>
+  receipt?.imageUrl || receipt?.imageURL || null;
+
+const getLocalDate = (daysAgo = 0) => {
+  const date = new Date();
+  date.setDate(date.getDate() - daysAgo);
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+};
+
+const getExpenseDateValue = (date) => {
+  if (!date) return getLocalDate();
+
+  const value = String(date);
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return value;
+  }
+
+  const parsed = new Date(value);
+
+  if (Number.isNaN(parsed.getTime())) {
+    return getLocalDate();
+  }
+
+  return [
+    parsed.getFullYear(),
+    String(parsed.getMonth() + 1).padStart(2, "0"),
+    String(parsed.getDate()).padStart(2, "0"),
+  ].join("-");
+};
+
+// Convert voice transcript into expense details
+const parseVoiceExpense = (transcript) => {
+  const text = transcript.toLowerCase();
+
+  const amountMatch = text.match(
+    /(?:₹\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:rupees?|rs\.?|inr|रुपये?|रुपया)?/i
+  );
+
+  const amount = amountMatch
+    ? Number(amountMatch[1].replace(/,/g, ""))
+    : "";
+
+  const categoryKeywords = {
+    Food: [
+      "food", "meal", "lunch", "dinner", "snacks",
+      "mess", "khana", "खाना", "भोजन", "नाश्ता",
+    ],
+    Transport: [
+      "bus", "auto", "cab", "taxi", "petrol",
+      "fuel", "transport", "travel", "यात्रा", "बस",
+    ],
+    Shopping: [
+      "shopping", "clothes", "dress", "shoes",
+      "कपड़े", "खरीदारी",
+    ],
+    Entertainment: [
+      "movie", "game", "entertainment", "cinema",
+      "फिल्म", "मनोरंजन",
+    ],
+    Education: [
+      "education", "college fee", "course", "tuition",
+      "शिक्षा", "कॉलेज फीस",
+    ],
+    "Hostel/Rent": [
+      "hostel", "rent", "room", "किराया", "हॉस्टल",
+    ],
+    Electricity: [
+      "electricity", "electric bill", "light bill",
+      "बिजली", "बिजली बिल",
+    ],
+    "Mobile Recharge": [
+      "mobile recharge", "recharge", "phone recharge",
+      "मोबाइल रिचार्ज", "रिचार्ज",
+    ],
+    Stationery: [
+      "stationery", "books", "book", "pen", "notebook",
+      "किताब", "पेन", "कॉपी",
+    ],
+  };
+
+  let category = "";
+
+  for (const [categoryName, keywords] of Object.entries(categoryKeywords)) {
+    if (keywords.some((keyword) => text.includes(keyword))) {
+      category = categoryName;
+      break;
+    }
+  }
+
+  let date = getLocalDate();
+
+  if (/\byesterday\b/.test(text)) {
+    date = getLocalDate(1);
+  }
+
+  return {
+    amount,
+    category,
+    date,
+    description: transcript.trim(),
+  };
+};
+
+const getMonthKey = (dateString) => {
+  if (!dateString) return "Unknown";
+
+  const date = new Date(dateString);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Unknown";
+  }
+
+  return `${date.getFullYear()}-${String(
+    date.getMonth() + 1
+  ).padStart(2, "0")}`;
+};
+
+const formatMonth = (monthKey) => {
+  if (monthKey === "Unknown") return "Other Dates";
+
+  const [year, month] = monthKey.split("-");
+
+  return new Date(
+    Number(year),
+    Number(month) - 1,
+    1
+  ).toLocaleDateString("en-IN", {
+    month: "long",
+    year: "numeric",
+  });
+};
 
 const Expenses = () => {
   const { user } = useAuth();
+  const userId = getUserIdentifier(user);
+  const expenseFormRef = useRef(null);
+  const receiptScannerRef = useRef(null);
 
   const {
-    expenses,
-    totalExpenses,
-    averageExpense,
-    monthlyIncome,
-    currentSavings,
+    expenses = [],
+    totalExpenses = 0,
+    averageExpense = 0,
+    monthlyIncome = 0,
+    currentSavings = 0,
     addExpense,
+    updateExpense,
     deleteExpense,
   } = useExpenses();
 
   const [showForm, setShowForm] = useState(false);
+  useEffect(() => {
+    if (showForm) {
+      const timer = setTimeout(() => {
+        expenseFormRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }, 400);
+  
+      return () => clearTimeout(timer);
+    }
+  }, [showForm]);
+  const [showScanner, setShowScanner] = useState(true);
 
   const [searchTerm, setSearchTerm] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("All");
+
+  const [formError, setFormError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
+  const [pendingReceipt, setPendingReceipt] = useState(null);
+
+  const [receipts, setReceipts] = useState([]);
+  const [receiptsLoading, setReceiptsLoading] = useState(true);
+  const [receiptError, setReceiptError] = useState("");
+  const [selectedReceipt, setSelectedReceipt] = useState(null);
+
+  const [editingExpenseId, setEditingExpenseId] = useState(null);
 
   const [formData, setFormData] = useState({
     category: "",
     amount: "",
     description: "",
-    date: new Date().toISOString().split("T")[0],
+    date: getLocalDate(),
   });
 
-  const [formError, setFormError] = useState("");
+  // Load receipts from MongoDB.
+  // The backend returns imageUrl, not a local File object.
+  const loadReceipts = async () => {
+    if (!userId) {
+      setReceipts([]);
+      setReceiptsLoading(false);
+      return;
+    }
 
-  const categories = [
-    {
-      name: "Food",
-      icon: FaUtensils,
-      color: "#EF99B4",
-      background: "#FCE2DA",
-    },
-    {
-      name: "Transport",
-      icon: FaBus,
-      color: "#7AACEB",
-      background: "#C6EBFD",
-    },
-    {
-      name: "Shopping",
-      icon: FaShoppingBag,
-      color: "#9D8FE8",
-      background: "#EDE9FE",
-    },
-    {
-      name: "Entertainment",
-      icon: FaGamepad,
-      color: "#EF99B4",
-      background: "#FCE2DA",
-    },
-    {
-      name: "Education",
-      icon: FaGraduationCap,
-      color: "#4F8FD8",
-      background: "#C6EBFD",
-    },
-    {
-      name: "Hostel/Rent",
-      icon: FaHome,
-      color: "#6FCF97",
-      background: "#E0FFFA",
-    },
-    {
-      name: "Electricity",
-      icon: FaBolt,
-      color: "#F2C94C",
-      background: "#FFF8D9",
-    },
-    {
-      name: "Mobile Recharge",
-      icon: FaMobileAlt,
-      color: "#7AACEB",
-      background: "#C6EBFD",
-    },
-    {
-      name: "Stationery",
-      icon: FaBook,
-      color: "#9D8FE8",
-      background: "#EDE9FE",
-    },
-    {
-      name: "Other",
-      icon: FaEllipsisH,
-      color: "#6B7280",
-      background: "#F3F4F6",
-    },
-  ];
+    try {
+      setReceiptsLoading(true);
+      setReceiptError("");
 
-  const formatCurrency = (amount) => {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: "INR",
-      maximumFractionDigits: 0,
-    }).format(Number(amount) || 0);
+      const savedReceipts = await getUserReceipts();
+
+      setReceipts(
+        Array.isArray(savedReceipts) ? savedReceipts : []
+      );
+    } catch (error) {
+      console.error("Receipt loading error:", error);
+      setReceiptError("Unable to load your saved receipts.");
+    } finally {
+      setReceiptsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadReceipts();
+  }, [userId]);
+
+  // Fill form using receipt scanner results.
+  const handleReceiptExtract = ({
+    amount,
+    date,
+    description,
+    image,
+  }) => {
+    setEditingExpenseId(null);
+    setPendingReceipt(image || null);
+
+    setFormData({
+      category: "",
+      amount: amount ? String(amount) : "",
+      date: date || getLocalDate(),
+      description: description || "Scanned payment",
+    });
+
+    setFormError("");
+    setSuccessMessage("");
+    setShowForm(true);
+    setShowScanner(false);
+  };
+
+  // Fill form using voice recognition.
+  const handleVoiceTranscript = (transcript) => {
+    const parsed = parseVoiceExpense(transcript);
+
+    setFormData((previous) => ({
+      ...previous,
+      amount: parsed.amount
+        ? String(parsed.amount)
+        : previous.amount,
+      category: parsed.category || previous.category,
+      date: parsed.date,
+      description: parsed.description,
+    }));
+
+    setFormError("");
+    setSuccessMessage("");
+    setShowForm(true);
+    setShowScanner(false);
   };
 
   const handleInputChange = (event) => {
@@ -132,926 +347,1071 @@ const Expenses = () => {
     }));
 
     setFormError("");
+    setSuccessMessage("");
   };
 
-  const handleAddExpense = (event) => {
-    event.preventDefault();
-
-    if (!formData.category) {
-      setFormError("Please select a category.");
-      return;
-    }
-
-    if (!formData.amount || Number(formData.amount) <= 0) {
-      setFormError("Please enter a valid amount.");
-      return;
-    }
-
-    if (!formData.description.trim()) {
-      setFormError("Please enter a description.");
-      return;
-    }
-
-    if (!formData.date) {
-      setFormError("Please select a date.");
-      return;
-    }
-
-    addExpense({
-      category: formData.category,
-      amount: Number(formData.amount),
-      description: formData.description.trim(),
-      date: formData.date,
-    });
-
+  const resetForm = () => {
     setFormData({
       category: "",
       amount: "",
       description: "",
-      date: new Date().toISOString().split("T")[0],
+      date: getLocalDate(),
     });
 
     setFormError("");
-    setShowForm(false);
+    setPendingReceipt(null);
+    setEditingExpenseId(null);
   };
 
-  const handleDeleteExpense = (id) => {
-    const shouldDelete = window.confirm(
+  // Edit an existing expense.
+  const handleEditExpense = (expense) => {
+    const expenseId = getExpenseId(expense);
+
+    if (!expenseId) {
+      alert("Expense ID is missing. Please refresh and try again.");
+      return;
+    }
+
+    setEditingExpenseId(expenseId);
+
+    setFormData({
+      category: expense.category || "",
+      amount: String(expense.amount || ""),
+      description: expense.description || "",
+      date: getExpenseDateValue(expense.date || expense.createdAt),
+    });
+
+    setPendingReceipt(null);
+    setFormError("");
+    setSuccessMessage("");
+    setShowForm(true);
+    setShowScanner(false);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+  };
+
+  const validateForm = () => {
+    if (!formData.category) {
+      setFormError("Please select an expense category.");
+      return false;
+    }
+
+    if (
+      !formData.amount ||
+      !Number.isFinite(Number(formData.amount)) ||
+      Number(formData.amount) <= 0
+    ) {
+      setFormError("Please enter a valid amount.");
+      return false;
+    }
+
+    if (!formData.description.trim()) {
+      setFormError("Please enter a description.");
+      return false;
+    }
+
+    if (!formData.date) {
+      setFormError("Please select an expense date.");
+      return false;
+    }
+
+    return true;
+  };
+
+  // Add or update expense.
+  const handleSubmitExpense = async (event) => {
+    event.preventDefault();
+
+    if (isSaving || !validateForm()) return;
+
+    try {
+      setIsSaving(true);
+      setFormError("");
+      setSuccessMessage("");
+
+      const expenseData = {
+        category: formData.category,
+        amount: Number(formData.amount),
+        description: formData.description.trim(),
+        date: formData.date,
+      };
+
+      // UPDATE EXISTING EXPENSE
+      if (editingExpenseId) {
+        const result = await updateExpense(
+          editingExpenseId,
+          expenseData
+        );
+
+        if (!result || result.success === false) {
+          setFormError(
+            result?.message || "Unable to update expense."
+          );
+          return;
+        }
+
+        setSuccessMessage("Expense updated successfully!");
+
+        resetForm();
+        setShowForm(false);
+        return;
+      }
+
+      // ADD NEW EXPENSE
+      const result = await addExpense(expenseData);
+
+      if (!result || result.success === false) {
+        setFormError(
+          result?.message || "Unable to add expense."
+        );
+        return;
+      }
+
+      // Save receipt only after expense is successfully added.
+      if (pendingReceipt) {
+        try {
+          if (
+            !(pendingReceipt instanceof File) &&
+            !(pendingReceipt instanceof Blob)
+          ) {
+            throw new Error("The selected receipt image is invalid. Please scan it again.");
+          }
+
+          await saveReceipt({
+            image: pendingReceipt,
+            amount: Number(formData.amount),
+            date: formData.date,
+            description: formData.description.trim(),
+            category: formData.category,
+          });
+
+          await loadReceipts();
+
+          setSuccessMessage(
+            "Expense added and payment receipt saved successfully!"
+          );
+        } catch (receiptError) {
+          console.error("Receipt saving error:", receiptError);
+
+          setSuccessMessage(
+            "Expense added successfully, but receipt saving failed. Please try uploading the receipt again."
+          );
+        }
+      } else {
+        setSuccessMessage("Expense added successfully!");
+      }
+
+      resetForm();
+      setShowForm(false);
+    } catch (error) {
+      console.error("Expense saving error:", error);
+
+      setFormError(
+        error?.message || "Something went wrong. Please try again."
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Delete expense from MongoDB.
+  const handleDeleteExpense = async (id) => {
+    if (!id) {
+      alert("Expense ID is missing. Please refresh the page and try again.");
+      return;
+    }
+
+    const confirmed = window.confirm(
       "Are you sure you want to delete this expense?"
     );
 
-    if (shouldDelete) {
-      deleteExpense(id);
+    if (!confirmed) return;
+
+    try {
+      const result = await deleteExpense(id);
+
+      if (!result || result.success === false) {
+        alert(result?.message || "Unable to delete expense.");
+        return;
+      }
+
+      setSuccessMessage("Expense deleted successfully!");
+    } catch (error) {
+      console.error("Expense deletion error:", error);
+      alert(error?.message || "Unable to delete expense.");
     }
   };
 
-  const filteredExpenses = useMemo(() => {
-    const search = searchTerm.trim().toLowerCase();
+  // Delete saved receipt using its MongoDB ID.
+  const handleDeleteReceipt = async (receipt) => {
+    const receiptId = getReceiptId(receipt);
 
-    if (!search) {
-      return expenses;
+    if (!receiptId) {
+      setReceiptError("Receipt ID is missing. Please refresh and try again.");
+      return;
     }
 
-    return expenses.filter((expense) => {
-      return (
-        expense.category?.toLowerCase().includes(search) ||
-        expense.description?.toLowerCase().includes(search) ||
-        expense.date?.toLowerCase().includes(search)
-      );
-    });
-  }, [expenses, searchTerm]);
-
-  const expensePercentage = useMemo(() => {
-    if (!monthlyIncome || monthlyIncome <= 0) {
-      return 0;
-    }
-
-    return Math.min(
-      (totalExpenses / monthlyIncome) * 100,
-      100
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this saved receipt?"
     );
-  }, [monthlyIncome, totalExpenses]);
+
+    if (!confirmed) return;
+
+    try {
+      setReceiptError("");
+
+      await deleteUserReceipt(receiptId);
+
+      setSelectedReceipt(null);
+      await loadReceipts();
+    } catch (error) {
+      console.error("Receipt deletion error:", error);
+      setReceiptError(
+        error?.message || "Unable to delete this receipt."
+      );
+    }
+  };
+
+  // Filter expenses.
+  const filteredExpenses = useMemo(() => {
+    return expenses
+      .filter((expense) => {
+        const search = searchTerm.toLowerCase();
+
+        const matchesSearch =
+          (expense.description || "").toLowerCase().includes(search) ||
+          (expense.category || "").toLowerCase().includes(search) ||
+          String(expense.amount || "").includes(search);
+
+        const matchesCategory =
+          selectedCategory === "All" ||
+          expense.category === selectedCategory;
+
+        return matchesSearch && matchesCategory;
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.date || b.createdAt) -
+          new Date(a.date || a.createdAt)
+      );
+  }, [expenses, searchTerm, selectedCategory]);
 
   const getCategoryDetails = (categoryName) => {
     return (
-      categories.find(
-        (category) => category.name === categoryName
-      ) || categories[categories.length - 1]
+      categories.find((category) => category.name === categoryName) ||
+      categories[categories.length - 1]
     );
   };
 
-  const formatDate = (date) => {
-    if (!date) {
-      return "No date";
-    }
+  // Current month's expenses.
+  const currentMonthExpenses = useMemo(() => {
+    const now = new Date();
 
-    const parsedDate = new Date(date);
+    return expenses.filter((expense) => {
+      const expenseDate = new Date(
+        `${expense.date || expense.createdAt}`.slice(0, 10) +
+          "T00:00:00"
+      );
 
-    if (Number.isNaN(parsedDate.getTime())) {
-      return date;
-    }
-
-    return parsedDate.toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
+      return (
+        expenseDate.getMonth() === now.getMonth() &&
+        expenseDate.getFullYear() === now.getFullYear()
+      );
     });
-  };
+  }, [expenses]);
+
+  const monthlyTotal = currentMonthExpenses.reduce(
+    (total, expense) => total + Number(expense.amount || 0),
+    0
+  );
+
+  const expenseCount = expenses.length;
+
+  const stats = [
+    {
+      title: "Total Expenses",
+      value: formatCurrency(totalExpenses),
+      icon: FaMoneyBillWave,
+      color: "#3B82F6",
+      bg: "#DBEAFE",
+    },
+    {
+      title: "This Month",
+      value: formatCurrency(monthlyTotal),
+      icon: FaCalendarAlt,
+      color: "#EC4899",
+      bg: "#FCE7F3",
+    },
+    {
+      title: "Average Expense",
+      value: formatCurrency(averageExpense),
+      icon: FaChartLine,
+      color: "#10B981",
+      bg: "#D1FAE5",
+    },
+    {
+      title: "Current Savings",
+      value: formatCurrency(currentSavings),
+      icon: FaWallet,
+      color: "#F59E0B",
+      bg: "#FEF3C7",
+    },
+  ];
+
+  // Group receipts month-wise.
+  const groupedReceipts = useMemo(() => {
+    const groups = {};
+
+    receipts.forEach((receipt) => {
+      const monthKey = getMonthKey(receipt.date);
+
+      if (!groups[monthKey]) {
+        groups[monthKey] = [];
+      }
+
+      groups[monthKey].push(receipt);
+    });
+
+    return Object.entries(groups).sort(([a], [b]) =>
+      b.localeCompare(a)
+    );
+  }, [receipts]);
 
   return (
-    <div className="mx-auto w-full max-w-7xl py-6">
+    <div className="min-h-screen bg-[#F7FAFF] px-4 py-6 md:px-8">
+      <div className="mx-auto max-w-7xl">
 
-      {/* =========================================
-          HERO SECTION
-      ========================================== */}
-
-      <motion.section
-        initial={{
-          opacity: 0,
-          y: 25,
-        }}
-        animate={{
-          opacity: 1,
-          y: 0,
-        }}
-        transition={{
-          duration: 0.6,
-        }}
-        className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-[#7AACEB] via-[#9D8FE8] to-[#EF99B4] p-6 text-white shadow-xl sm:p-8"
-      >
-
+        {/* Header */}
         <motion.div
-          animate={{
-            scale: [1, 1.15, 1],
-            rotate: [0, 15, 0],
-          }}
-          transition={{
-            duration: 7,
-            repeat: Infinity,
-          }}
-          className="absolute -right-12 -top-12 h-44 w-44 rounded-full bg-white/10"
-        />
+          initial={{ opacity: 0, y: 15 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-center"
+        >
+          <div>
+            <p className="mb-2 text-sm font-semibold text-[#7AACEB]">
+              SPENDWISE STUDENT / TRACKER
+            </p>
 
-        <motion.div
-          animate={{
-            x: [0, 25, 0],
-            y: [0, -15, 0],
-          }}
-          transition={{
-            duration: 6,
-            repeat: Infinity,
-          }}
-          className="absolute -bottom-20 left-1/3 h-48 w-48 rounded-full bg-white/10"
-        />
+            <h1 className="text-3xl font-bold text-gray-800 md:text-4xl">
+              My Expenses
+            </h1>
 
-        <div className="relative z-10">
+            <p className="mt-2 text-gray-500">
+              Track your spending and stay in control of your money.
+            </p>
 
-          <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
+            {user?.name && (
+              <p className="mt-1 text-sm text-gray-400">
+                Welcome, {user.name}
+              </p>
+            )}
+          </div>
 
-            <div>
+          <button
+            onClick={() => {
+              if (showForm) {
+                resetForm();
+                setShowForm(false);
+              } else {
+                resetForm();
+                setShowForm(true);
+              }
 
-              <div className="mb-3 flex items-center gap-2">
+              setFormError("");
+              setSuccessMessage("");
+            }}
+            className="flex items-center justify-center gap-2 rounded-xl bg-[#7AACEB] px-6 py-3 font-semibold text-white shadow-md transition hover:bg-[#6399E0]"
+          >
+            {showForm ? <FaTimes /> : <FaPlus />}
+            {showForm ? "Close Form" : "Add Expense"}
+          </button>
+        </motion.div>
 
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20">
-                  <FaReceipt />
+        {/* Statistics */}
+        <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {stats.map((stat, index) => {
+            const Icon = stat.icon;
+
+            return (
+              <motion.div
+                key={stat.title}
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: index * 0.08 }}
+                className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-gray-500">
+                      {stat.title}
+                    </p>
+
+                    <h2 className="mt-2 text-2xl font-bold text-gray-800">
+                      {stat.value}
+                    </h2>
+                  </div>
+
+                  <div
+                    className="rounded-xl p-4"
+                    style={{
+                      backgroundColor: stat.bg,
+                      color: stat.color,
+                    }}
+                  >
+                    <Icon size={22} />
+                  </div>
+                </div>
+              </motion.div>
+            );
+          })}
+        </div>
+
+        {/* Receipt Scanner */}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-gray-800">
+              Payment Receipt Scanner
+            </h2>
+
+            <p className="mt-1 text-sm text-gray-500">
+              Scan your payment screenshot to add an expense.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowScanner(!showScanner)}
+            className="flex items-center gap-2 rounded-xl bg-[#7AACEB] px-5 py-3 font-semibold text-white transition hover:bg-[#6399E0]"
+          >
+            {showScanner ? <FaTimes /> : <FaCloudUploadAlt />}
+            {showScanner ? "Close Scanner" : "Scan Receipt"}
+          </button>
+        </div>
+
+        <AnimatePresence>
+          {showScanner && (
+            <motion.div
+            ref={receiptScannerRef}
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="mb-8"
+            >
+              <ReceiptScanner
+                onExtract={handleReceiptExtract}
+                onClose={() => setShowScanner(false)}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Success Message */}
+        <AnimatePresence>
+          {successMessage && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="mb-5 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-700"
+            >
+              {successMessage}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Add / Edit Expense Form */}
+        <AnimatePresence>
+          {showForm && (
+            <motion.div
+            ref={expenseFormRef}
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              className="mb-8 overflow-hidden"
+            >
+              <div className="rounded-2xl border border-[#DCEBFF] bg-white p-6 shadow-sm md:p-8">
+                <div className="mb-6">
+                  <h2 className="text-xl font-bold text-gray-800">
+                    {editingExpenseId ? "Edit Expense" : "Add New Expense"}
+                  </h2>
+
+                  <p className="mt-1 text-sm text-gray-500">
+                    {editingExpenseId
+                      ? "Update the expense details and save your changes."
+                      : "Check the scanned details or enter your expense manually."}
+                  </p>
+
+                  {pendingReceipt && (
+                    <p className="mt-3 flex items-center gap-2 text-sm font-medium text-green-600">
+                      <FaImage />
+                      Receipt attached. It will be saved after your expense.
+                    </p>
+                  )}
                 </div>
 
-                <span className="text-xs font-bold uppercase tracking-[0.18em] text-white/70">
-                  Expense Tracker
-                </span>
+                {!editingExpenseId && (
+                  <VoiceExpenseInput
+                    onTranscript={handleVoiceTranscript}
+                  />
+                )}
 
+                <form onSubmit={handleSubmitExpense}>
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+
+                    {/* Category */}
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-gray-700">
+                        Category
+                      </label>
+
+                      <select
+                        name="category"
+                        value={formData.category}
+                        onChange={handleInputChange}
+                        className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 outline-none focus:border-[#7AACEB] focus:ring-2 focus:ring-[#7AACEB]/20"
+                      >
+                        <option value="">Select category</option>
+
+                        {categories.map((category) => (
+                          <option
+                            key={category.name}
+                            value={category.name}
+                          >
+                            {category.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Amount */}
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-gray-700">
+                        Amount (₹)
+                      </label>
+
+                      <input
+                        type="number"
+                        name="amount"
+                        value={formData.amount}
+                        onChange={handleInputChange}
+                        placeholder="Enter amount"
+                        min="0.01"
+                        step="0.01"
+                        className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-[#7AACEB] focus:ring-2 focus:ring-[#7AACEB]/20"
+                      />
+                    </div>
+
+                    {/* Description */}
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-gray-700">
+                        Description
+                      </label>
+
+                      <input
+                        type="text"
+                        name="description"
+                        value={formData.description}
+                        onChange={handleInputChange}
+                        placeholder="e.g. Paid to Rahul"
+                        className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-[#7AACEB] focus:ring-2 focus:ring-[#7AACEB]/20"
+                      />
+                    </div>
+
+                    {/* Date */}
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-gray-700">
+                        Date
+                      </label>
+
+                      <input
+                        type="date"
+                        name="date"
+                        value={formData.date}
+                        onChange={handleInputChange}
+                        max={getLocalDate()}
+                        className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-[#7AACEB] focus:ring-2 focus:ring-[#7AACEB]/20"
+                      />
+                    </div>
+                  </div>
+
+                  {formError && (
+                    <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
+                      {formError}
+                    </p>
+                  )}
+
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <button
+                      type="submit"
+                      disabled={isSaving}
+                      className="flex items-center gap-2 rounded-xl bg-[#7AACEB] px-6 py-3 font-semibold text-white transition hover:bg-[#6399E0] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {editingExpenseId ? <FaSave /> : <FaPlus />}
+                      {isSaving
+                        ? "Saving..."
+                        : editingExpenseId
+                          ? "Save Changes"
+                          : "Save Expense"}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => {
+                        resetForm();
+                        setShowForm(false);
+                      }}
+                      className="rounded-xl border border-gray-200 px-6 py-3 font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
               </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-              <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-                Your Spending 💸
-              </h1>
-
-              <p className="mt-2 max-w-xl text-sm leading-6 text-white/75">
-                Hey {user?.name || "there"}! Keep track of every
-                rupee and make smarter financial decisions.
-              </p>
-
-            </div>
-
-            <motion.button
-              whileHover={{
-                scale: 1.05,
-                y: -2,
-              }}
-              whileTap={{
-                scale: 0.96,
-              }}
-              onClick={() => {
-                setShowForm((previous) => !previous);
-                setFormError("");
-              }}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-[#7AACEB] shadow-lg md:w-auto"
-            >
-              {showForm ? <FaTimes /> : <FaPlus />}
-
-              {showForm ? "Close Form" : "Add Expense"}
-            </motion.button>
-
-          </div>
-
-          <div className="mt-7 grid grid-cols-2 gap-3 md:max-w-xl">
-
-            <div className="rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur-md">
-
-              <p className="text-[10px] font-medium uppercase tracking-wider text-white/60">
-                Total Spent
-              </p>
-
-              <p className="mt-1 text-xl font-extrabold">
-                {formatCurrency(totalExpenses)}
-              </p>
-
-            </div>
-
-            <div className="rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur-md">
-
-              <p className="text-[10px] font-medium uppercase tracking-wider text-white/60">
-                Remaining
-              </p>
-
-              <p className="mt-1 text-xl font-extrabold">
-                {formatCurrency(currentSavings)}
-              </p>
-
-            </div>
-
-          </div>
-
-        </div>
-      </motion.section>
-
-
-      {/* =========================================
-          STATISTICS
-      ========================================== */}
-
-      <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-
-        <motion.div
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            delay: 0.1,
-          }}
-          whileHover={{
-            y: -5,
-          }}
-          className="rounded-[26px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl"
-        >
-
-          <div className="flex items-center justify-between">
-
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FCE2DA] text-[#EF99B4]">
-              <FaMoneyBillWave />
-            </div>
-
-            <span className="rounded-full bg-[#FCE2DA] px-2 py-1 text-[10px] font-bold text-[#D96F8D]">
-              Spending
-            </span>
-
-          </div>
-
-          <p className="mt-5 text-xs font-medium text-[#9CA3AF]">
-            Total Expenses
-          </p>
-
-          <p className="mt-1 text-2xl font-extrabold text-[#374151]">
-            {formatCurrency(totalExpenses)}
-          </p>
-
-        </motion.div>
-
-
-        <motion.div
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            delay: 0.2,
-          }}
-          whileHover={{
-            y: -5,
-          }}
-          className="rounded-[26px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl"
-        >
-
-          <div className="flex items-center justify-between">
-
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#C6EBFD] text-[#4F8FD8]">
-              <FaReceipt />
-            </div>
-
-            <span className="rounded-full bg-[#E0FFFA] px-2 py-1 text-[10px] font-bold text-[#4CAF91]">
-              Records
-            </span>
-
-          </div>
-
-          <p className="mt-5 text-xs font-medium text-[#9CA3AF]">
-            Transactions
-          </p>
-
-          <p className="mt-1 text-2xl font-extrabold text-[#374151]">
-            {expenses.length}
-          </p>
-
-        </motion.div>
-
-
-        <motion.div
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            delay: 0.3,
-          }}
-          whileHover={{
-            y: -5,
-          }}
-          className="rounded-[26px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl"
-        >
-
-          <div className="flex items-center justify-between">
-
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E0FFFA] text-[#4CAF91]">
-              <FaChartLine />
-            </div>
-
-          </div>
-
-          <p className="mt-5 text-xs font-medium text-[#9CA3AF]">
-            Average Expense
-          </p>
-
-          <p className="mt-1 text-2xl font-extrabold text-[#374151]">
-            {formatCurrency(averageExpense)}
-          </p>
-
-        </motion.div>
-
-
-        <motion.div
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            delay: 0.4,
-          }}
-          whileHover={{
-            y: -5,
-          }}
-          className="rounded-[26px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl"
-        >
-
-          <div className="flex items-center justify-between">
-
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FCE2DA] text-[#EF99B4]">
-              <FaWallet />
-            </div>
-
-          </div>
-
-          <p className="mt-5 text-xs font-medium text-[#9CA3AF]">
-            Monthly Income
-          </p>
-
-          <p className="mt-1 text-2xl font-extrabold text-[#374151]">
-            {formatCurrency(monthlyIncome)}
-          </p>
-
-        </motion.div>
-
-      </section>
-
-
-      {/* =========================================
-          ADD EXPENSE FORM
-      ========================================== */}
-
-      {showForm && (
-        <motion.section
-          initial={{
-            opacity: 0,
-            y: -20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            duration: 0.4,
-          }}
-          className="mt-6 rounded-[28px] border border-white/80 bg-white/75 p-5 shadow-lg backdrop-blur-xl sm:p-7"
-        >
-
-          <div className="mb-6 flex items-center gap-3">
-
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FCE2DA] text-[#EF99B4]">
-              <FaPlus />
-            </div>
-
+        {/* Expense List */}
+        <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm md:p-7">
+          <div className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
-
-              <h2 className="text-xl font-extrabold text-[#374151]">
-                Add New Expense
+              <h2 className="text-xl font-bold text-gray-800">
+                Expense History
               </h2>
 
-              <p className="text-xs text-[#9CA3AF]">
-                Record where your money went.
+              <p className="mt-1 text-sm text-gray-500">
+                {expenseCount} expenses recorded
               </p>
-
             </div>
 
-          </div>
-
-
-          <form
-            onSubmit={handleAddExpense}
-            className="grid grid-cols-1 gap-5 md:grid-cols-2"
-          >
-
-            <div>
-
-              <label className="mb-2 block text-xs font-bold text-[#6B7280]">
-                Category
-              </label>
-
-              <select
-                name="category"
-                value={formData.category}
-                onChange={handleInputChange}
-                className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-4 py-3 text-sm text-[#374151] outline-none focus:border-[#7AACEB] focus:ring-4 focus:ring-[#7AACEB]/10"
-              >
-
-                <option value="">
-                  Select category
-                </option>
-
-                {categories.map((category) => (
-                  <option
-                    key={category.name}
-                    value={category.name}
-                  >
-                    {category.name}
-                  </option>
-                ))}
-
-              </select>
-
-            </div>
-
-
-            <div>
-
-              <label className="mb-2 block text-xs font-bold text-[#6B7280]">
-                Amount
-              </label>
-
-              <div className="relative">
-
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-[#7AACEB]">
-                  ₹
-                </span>
-
-                <input
-                  type="number"
-                  name="amount"
-                  value={formData.amount}
-                  onChange={handleInputChange}
-                  placeholder="Enter amount"
-                  min="1"
-                  step="1"
-                  className="w-full rounded-2xl border border-[#E5E7EB] bg-white py-3 pl-9 pr-4 text-sm text-[#374151] outline-none focus:border-[#7AACEB] focus:ring-4 focus:ring-[#7AACEB]/10"
-                />
-
-              </div>
-
-            </div>
-
-
-            <div className="md:col-span-2">
-
-              <label className="mb-2 block text-xs font-bold text-[#6B7280]">
-                Description
-              </label>
+            <div className="relative w-full md:max-w-xs">
+              <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
 
               <input
                 type="text"
-                name="description"
-                value={formData.description}
-                onChange={handleInputChange}
-                placeholder="Example: Lunch with friends"
-                maxLength="100"
-                className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-4 py-3 text-sm text-[#374151] outline-none focus:border-[#7AACEB] focus:ring-4 focus:ring-[#7AACEB]/10"
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                placeholder="Search expenses..."
+                className="w-full rounded-xl border border-gray-200 py-3 pl-11 pr-4 outline-none focus:border-[#7AACEB]"
               />
-
             </div>
-
-
-            <div>
-
-              <label className="mb-2 flex items-center gap-2 text-xs font-bold text-[#6B7280]">
-                <FaCalendarAlt />
-                Date
-              </label>
-
-              <input
-                type="date"
-                name="date"
-                value={formData.date}
-                onChange={handleInputChange}
-                className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-4 py-3 text-sm text-[#374151] outline-none focus:border-[#7AACEB] focus:ring-4 focus:ring-[#7AACEB]/10"
-              />
-
-            </div>
-
-
-            <div className="flex items-end">
-
-              <motion.button
-                whileHover={{
-                  scale: 1.02,
-                }}
-                whileTap={{
-                  scale: 0.97,
-                }}
-                type="submit"
-                className="w-full rounded-2xl bg-gradient-to-r from-[#7AACEB] to-[#9D8FE8] px-5 py-3 font-bold text-white shadow-lg"
-              >
-
-                <span className="flex items-center justify-center gap-2">
-                  <FaPlus />
-                  Save Expense
-                </span>
-
-              </motion.button>
-
-            </div>
-
-          </form>
-
-
-          {formError && (
-            <motion.div
-              initial={{
-                opacity: 0,
-                y: -5,
-              }}
-              animate={{
-                opacity: 1,
-                y: 0,
-              }}
-              className="mt-4 rounded-2xl border border-[#EF99B4]/30 bg-[#FCE2DA] px-4 py-3 text-xs font-semibold text-[#C85D7B]"
-            >
-              {formError}
-            </motion.div>
-          )}
-
-        </motion.section>
-      )}
-
-
-      {/* =========================================
-          SEARCH + PROGRESS
-      ========================================== */}
-
-      <motion.section
-        initial={{
-          opacity: 0,
-          y: 20,
-        }}
-        animate={{
-          opacity: 1,
-          y: 0,
-        }}
-        transition={{
-          delay: 0.5,
-        }}
-        className="mt-6 rounded-[28px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl sm:p-6"
-      >
-
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-
-          <div>
-
-            <h2 className="text-xl font-extrabold text-[#374151]">
-              Expense History
-            </h2>
-
-            <p className="mt-1 text-xs text-[#9CA3AF]">
-              Search and manage your spending history.
-            </p>
-
           </div>
 
-
-          <div className="relative w-full lg:max-w-sm">
-
-            <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-sm text-[#9CA3AF]" />
-
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(event) =>
-                setSearchTerm(event.target.value)
-              }
-              placeholder="Search expenses..."
-              className="w-full rounded-2xl border border-white bg-white/80 py-3 pl-10 pr-4 text-sm text-[#374151] outline-none placeholder:text-[#B0B5BE] focus:border-[#7AACEB] focus:ring-4 focus:ring-[#7AACEB]/10"
-            />
-
-          </div>
-
-        </div>
-
-
-        <div className="mt-6">
-
-          <div className="mb-2 flex items-center justify-between">
-
-            <span className="text-xs font-semibold text-[#6B7280]">
-              Monthly income used
-            </span>
-
-            <span className="text-xs font-bold text-[#374151]">
-              {Math.round(expensePercentage)}%
-            </span>
-
-          </div>
-
-          <div className="h-3 overflow-hidden rounded-full bg-[#F1F5F9]">
-
-            <motion.div
-              initial={{
-                width: 0,
-              }}
-              animate={{
-                width: `${expensePercentage}%`,
-              }}
-              transition={{
-                duration: 1.2,
-                ease: "easeOut",
-              }}
-              className={`h-full rounded-full bg-gradient-to-r ${
-                expensePercentage >= 90
-                  ? "from-[#EB5757] to-[#EF99B4]"
-                  : expensePercentage >= 70
-                  ? "from-[#F2C94C] to-[#EF99B4]"
-                  : "from-[#7AACEB] to-[#9D8FE8]"
-              }`}
-            />
-
-          </div>
-
-          <div className="mt-2 flex items-center justify-between">
-
-            <span className="text-[10px] text-[#9CA3AF]">
-              Income: {formatCurrency(monthlyIncome)}
-            </span>
-
-            <span className="text-[10px] text-[#9CA3AF]">
-              {formatCurrency(totalExpenses)} spent
-            </span>
-
-          </div>
-
-        </div>
-
-      </motion.section>
-
-
-      {/* =========================================
-          EXPENSE LIST
-      ========================================== */}
-
-      <section className="mt-6">
-
-        <div className="mb-4 flex items-center justify-between">
-
-          <div>
-
-            <h2 className="text-xl font-extrabold text-[#374151]">
-              Your Expenses
-            </h2>
-
-            <p className="mt-1 text-xs text-[#9CA3AF]">
-              {filteredExpenses.length} expense
-              {filteredExpenses.length !== 1 ? "s" : ""} found
-            </p>
-
-          </div>
-
-        </div>
-
-
-        {filteredExpenses.length === 0 ? (
-
-          <motion.div
-            initial={{
-              opacity: 0,
-              scale: 0.96,
-            }}
-            animate={{
-              opacity: 1,
-              scale: 1,
-            }}
-            className="rounded-[28px] border border-white/80 bg-white/70 px-6 py-14 text-center shadow-lg backdrop-blur-xl"
-          >
-
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E0FFFA] text-2xl text-[#7AACEB]">
-              <FaReceipt />
-            </div>
-
-            <h3 className="mt-5 text-lg font-extrabold text-[#374151]">
-              No expenses found
-            </h3>
-
-            <p className="mx-auto mt-2 max-w-md text-sm text-[#9CA3AF]">
-              {searchTerm
-                ? "Try searching for another category or description."
-                : "Start tracking your spending by adding your first expense."}
-            </p>
-
-            {!searchTerm && (
-              <motion.button
-                whileHover={{
-                  scale: 1.04,
-                }}
-                whileTap={{
-                  scale: 0.96,
-                }}
-                onClick={() => setShowForm(true)}
-                className="mt-5 rounded-2xl bg-gradient-to-r from-[#7AACEB] to-[#9D8FE8] px-5 py-3 text-sm font-bold text-white shadow-lg"
-              >
-                <span className="flex items-center gap-2">
-                  <FaPlus />
-                  Add Your First Expense
-                </span>
-              </motion.button>
-            )}
-
-          </motion.div>
-
-        ) : (
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-
-            {filteredExpenses.map((expense, index) => {
-
-              const category = getCategoryDetails(
-                expense.category
-              );
-
-              const CategoryIcon = category.icon;
-
-              return (
-                <motion.div
-                  key={expense.id}
-                  initial={{
-                    opacity: 0,
-                    y: 20,
-                  }}
-                  animate={{
-                    opacity: 1,
-                    y: 0,
-                  }}
-                  transition={{
-                    delay: index * 0.05,
-                  }}
-                  whileHover={{
-                    y: -4,
-                  }}
-                  className="group rounded-[26px] border border-white/80 bg-white/75 p-5 shadow-lg backdrop-blur-xl"
+          {/* Category Filters */}
+          <div className="mb-6 flex gap-2 overflow-x-auto pb-2">
+            {["All", ...categories.map((category) => category.name)].map(
+              (category) => (
+                <button
+                  key={category}
+                  onClick={() => setSelectedCategory(category)}
+                  className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition ${
+                    selectedCategory === category
+                      ? "bg-[#7AACEB] text-white"
+                      : "bg-gray-100 text-gray-600 hover:bg-[#E0FFFA]"
+                  }`}
                 >
+                  {category}
+                </button>
+              )
+            )}
+          </div>
 
-                  <div className="flex items-start justify-between gap-4">
+          {/* Expenses */}
+          <div className="space-y-3">
+            {filteredExpenses.length === 0 ? (
+              <div className="py-14 text-center">
+                <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#E0FFFA] text-[#4CAFA5]">
+                  <FaReceipt size={26} />
+                </div>
 
-                    <div className="flex min-w-0 items-center gap-3">
+                <h3 className="text-lg font-semibold text-gray-700">
+                  No expenses found
+                </h3>
 
+                <p className="mt-2 text-sm text-gray-400">
+                  Add an expense or try changing your search.
+                </p>
+
+                {!searchTerm && selectedCategory === "All" && (
+                  <button
+                    onClick={() => {
+                      resetForm();
+                      setShowForm(true);
+                    }}
+                    className="mt-5 rounded-xl bg-[#7AACEB] px-5 py-2.5 font-semibold text-white hover:bg-[#6399E0]"
+                  >
+                    Add Your First Expense
+                  </button>
+                )}
+              </div>
+            ) : (
+              filteredExpenses.map((expense, index) => {
+                const category = getCategoryDetails(expense.category);
+                const Icon = category.icon;
+                const expenseId = getExpenseId(expense);
+
+                return (
+                  <motion.div
+                    key={expenseId || `${expense.category}-${index}`}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      delay: Math.min(index * 0.03, 0.3),
+                    }}
+                    className="flex flex-col justify-between gap-4 rounded-xl border border-gray-100 p-4 transition hover:border-[#C6EBFD] hover:bg-[#F9FCFF] sm:flex-row sm:items-center"
+                  >
+                    <div className="flex min-w-0 items-center gap-4">
                       <div
-                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl"
                         style={{
-                          backgroundColor: category.background,
+                          backgroundColor: `${category.color}20`,
                           color: category.color,
                         }}
                       >
-                        <CategoryIcon />
+                        <Icon size={20} />
                       </div>
 
                       <div className="min-w-0">
-
-                        <h3 className="truncate text-sm font-extrabold text-[#374151]">
-                          {expense.category}
+                        <h3 className="truncate font-semibold text-gray-800">
+                          {expense.description || expense.category}
                         </h3>
 
-                        <p className="mt-1 truncate text-xs text-[#9CA3AF]">
-                          {expense.description}
-                        </p>
-
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-400">
+                          <span>{expense.category}</span>
+                          <span>•</span>
+                          <span>
+                            {expense.date
+                              ? new Date(
+                                  `${String(expense.date).slice(0, 10)}T00:00:00`
+                                ).toLocaleDateString("en-IN", {
+                                  day: "2-digit",
+                                  month: "short",
+                                  year: "numeric",
+                                })
+                              : "Date unavailable"}
+                          </span>
+                        </div>
                       </div>
-
                     </div>
 
+                    <div className="flex items-center justify-between gap-3 sm:justify-end">
+                      <p className="text-lg font-bold text-gray-800">
+                        -{formatCurrency(expense.amount)}
+                      </p>
 
-                    <motion.button
-                      whileHover={{
-                        scale: 1.08,
-                      }}
-                      whileTap={{
-                        scale: 0.9,
-                      }}
-                      onClick={() =>
-                        handleDeleteExpense(expense.id)
-                      }
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FCE2DA] text-[#EB5757] opacity-100 transition-all sm:opacity-0 sm:group-hover:opacity-100"
-                      aria-label="Delete expense"
-                    >
-                      <FaTrash className="text-xs" />
-                    </motion.button>
+                      <button
+                        type="button"
+                        onClick={() => handleEditExpense(expense)}
+                        disabled={!expenseId || isSaving}
+                        title="Edit expense"
+                        className="rounded-lg p-2 text-[#6399E0] transition hover:bg-blue-50 hover:text-blue-700 disabled:opacity-40"
+                      >
+                        <FaEdit />
+                      </button>
 
-                  </div>
-
-
-                  <div className="mt-5 flex items-end justify-between">
-
-                    <div className="flex items-center gap-2 text-[11px] text-[#9CA3AF]">
-
-                      <FaCalendarAlt />
-
-                      <span>
-                        {formatDate(expense.date)}
-                      </span>
-
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteExpense(expenseId)}
+                        disabled={!expenseId || isSaving}
+                        title="Delete expense"
+                        className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-500 disabled:opacity-40"
+                      >
+                        <FaTrash />
+                      </button>
                     </div>
-
-                    <p className="text-lg font-extrabold text-[#374151]">
-                      {formatCurrency(expense.amount)}
-                    </p>
-
-                  </div>
-
-                </motion.div>
-              );
-            })}
-
+                  </motion.div>
+                );
+              })
+            )}
           </div>
-
-        )}
-
-      </section>
-
-
-      {/* =========================================
-          BOTTOM MOTIVATION
-      ========================================== */}
-
-      <motion.section
-        initial={{
-          opacity: 0,
-          y: 20,
-        }}
-        whileInView={{
-          opacity: 1,
-          y: 0,
-        }}
-        viewport={{
-          once: true,
-        }}
-        className="mt-6 overflow-hidden rounded-[28px] border border-white/80 bg-gradient-to-r from-[#E0FFFA] via-[#C6EBFD] to-[#FCE2DA] p-6 shadow-lg"
-      >
-
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-
-          <div>
-
-            <p className="text-xs font-bold uppercase tracking-wider text-[#7AACEB]">
-              Smart Money Habit ✨
-            </p>
-
-            <h3 className="mt-1 text-lg font-extrabold text-[#374151]">
-              Every expense you track is a step toward your goal.
-            </h3>
-
-            <p className="mt-1 text-xs text-[#6B7280]">
-              Stay consistent and let SpendWise help you build better
-              financial habits.
-            </p>
-
-          </div>
-
-          <div className="shrink-0 text-4xl">
-            💰
-          </div>
-
         </div>
 
-      </motion.section>
+        {/* Receipt History */}
+        <div className="mt-8 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm md:p-7">
+          <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl bg-[#E0FFFA] p-3 text-[#4CAFA5]">
+                <FaFolderOpen size={23} />
+              </div>
 
+              <div>
+                <h2 className="text-xl font-bold text-gray-800">
+                  My Receipt History
+                </h2>
+
+                <p className="mt-1 text-sm text-gray-500">
+                  Your saved payment screenshots, organized by month.
+                </p>
+              </div>
+            </div>
+
+            <span className="rounded-full bg-[#E0FFFA] px-4 py-2 text-sm font-semibold text-[#4CAFA5]">
+              {receipts.length} Receipts
+            </span>
+          </div>
+
+          {receiptError && (
+            <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-600">
+              {receiptError}
+            </p>
+          )}
+
+          {receiptsLoading ? (
+            <div className="py-10 text-center text-gray-400">
+              Loading your receipts...
+            </div>
+          ) : receipts.length === 0 ? (
+            <div className="rounded-2xl border-2 border-dashed border-[#C6EBFD] bg-[#F8FCFF] py-12 text-center">
+              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#E0FFFA] text-[#7AACEB]">
+                <FaImage size={27} />
+              </div>
+
+              <h3 className="text-lg font-semibold text-gray-700">
+                No saved receipts yet
+              </h3>
+
+              <p className="mx-auto mt-2 max-w-md text-sm text-gray-400">
+                Your payment screenshots will appear here after you scan
+                a receipt and successfully save its expense.
+              </p>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowScanner(true);
+                
+                  setTimeout(() => {
+                    receiptScannerRef.current?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "start",
+                    });
+                  }, 400);
+                }}
+                className="mt-5 rounded-xl bg-[#7AACEB] px-5 py-3 font-semibold text-white transition hover:bg-[#6399E0]"
+              >
+                Scan Your First Receipt
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-8">
+              {groupedReceipts.map(([monthKey, monthReceipts]) => (
+                <div key={monthKey}>
+                  <div className="mb-4 flex items-center justify-between">
+                    <h3 className="text-lg font-bold text-gray-800">
+                      {formatMonth(monthKey)}
+                    </h3>
+
+                    <span className="text-sm text-gray-400">
+                      {monthReceipts.length} receipts
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {monthReceipts.map((receipt) => {
+                      const receiptId = getReceiptId(receipt);
+                      const receiptImage = getReceiptImage(receipt);
+
+                      return (
+                        <motion.div
+                          key={receiptId}
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="overflow-hidden rounded-2xl border border-[#DCEBFF] bg-[#F8FCFF]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setSelectedReceipt(receipt)}
+                            className="block h-44 w-full overflow-hidden bg-[#E0FFFA] p-2"
+                          >
+                            {receiptImage ? (
+                              <img
+                                src={receiptImage}
+                                alt="Saved payment receipt"
+                                loading="lazy"
+                                className="h-full w-full rounded-lg object-contain"
+                              />
+                            ) : (
+                              <div className="flex h-full items-center justify-center text-sm text-gray-400">
+                                Receipt image unavailable
+                              </div>
+                            )}
+                          </button>
+
+                          <div className="p-4">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <h4 className="truncate font-semibold text-gray-800">
+                                  {receipt.description || "Payment receipt"}
+                                </h4>
+
+                                <p className="mt-1 text-xs text-gray-400">
+                                  {receipt.date
+                                    ? new Date(
+                                        receipt.date
+                                      ).toLocaleDateString("en-IN", {
+                                        day: "2-digit",
+                                        month: "short",
+                                        year: "numeric",
+                                      })
+                                    : "Date unavailable"}
+                                </p>
+                              </div>
+
+                              <p className="shrink-0 font-bold text-[#6399E0]">
+                                {formatCurrency(receipt.amount)}
+                              </p>
+                            </div>
+
+                            <div className="mt-3 flex items-center justify-between">
+                              <span className="rounded-full bg-[#E0FFFA] px-3 py-1 text-xs font-medium text-[#4CAFA5]">
+                                {receipt.category || "Other"}
+                              </span>
+
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedReceipt(receipt)}
+                                  title="View receipt"
+                                  className="rounded-lg bg-white p-2 text-[#7AACEB] shadow-sm hover:bg-[#C6EBFD]"
+                                >
+                                  <FaEye />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteReceipt(receipt)}
+                                  title="Delete receipt"
+                                  className="rounded-lg bg-white p-2 text-gray-400 shadow-sm hover:bg-red-50 hover:text-red-500"
+                                >
+                                  <FaTrash />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </motion.div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Full Receipt Preview */}
+        <AnimatePresence>
+          {selectedReceipt && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+              onClick={() => setSelectedReceipt(null)}
+            >
+              <motion.div
+                initial={{ scale: 0.95, y: 15 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.95, y: 15 }}
+                onClick={(event) => event.stopPropagation()}
+                className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"
+              >
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-800">
+                      Payment Receipt
+                    </h2>
+
+                    <p className="mt-1 text-sm text-gray-400">
+                      {selectedReceipt.description || "Payment receipt"}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedReceipt(null)}
+                    className="rounded-xl bg-gray-100 p-3 text-gray-500 hover:bg-gray-200"
+                  >
+                    <FaTimes />
+                  </button>
+                </div>
+
+                <div className="rounded-xl bg-[#F8FCFF] p-3">
+                  {getReceiptImage(selectedReceipt) ? (
+                    <img
+                      src={getReceiptImage(selectedReceipt)}
+                      alt="Full payment receipt"
+                      className="mx-auto max-h-[60vh] max-w-full rounded-lg object-contain"
+                    />
+                  ) : (
+                    <div className="py-12 text-center text-gray-400">
+                      Receipt image unavailable.
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-[#F8FCFF] p-3">
+                    <p className="text-xs text-gray-400">Amount</p>
+                    <p className="mt-1 font-bold text-gray-800">
+                      {formatCurrency(selectedReceipt.amount)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-[#F8FCFF] p-3">
+                    <p className="text-xs text-gray-400">Category</p>
+                    <p className="mt-1 font-bold text-gray-800">
+                      {selectedReceipt.category || "Other"}
+                    </p>
+                  </div>
+                </div>
+
+                <p className="mt-3 text-sm text-gray-500">
+                  Date:{" "}
+                  {selectedReceipt.date
+                    ? new Date(selectedReceipt.date).toLocaleDateString("en-IN")
+                    : "Date unavailable"}
+                </p>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Bottom Motivation Section */}
+        <motion.div
+          initial={{ opacity: 0, y: 15 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-8 flex flex-col items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#C6EBFD] to-[#E0FFFA] p-6 md:flex-row md:p-8"
+        >
+          <div className="flex items-center gap-4">
+            <div className="rounded-2xl bg-white/70 p-4 text-[#6399E0]">
+              <FaCoins size={28} />
+            </div>
+
+            <div>
+              <h3 className="text-lg font-bold text-gray-800">
+                Small savings make a big difference!
+              </h3>
+
+              <p className="mt-1 text-sm text-gray-600">
+                Keep tracking your expenses and build better money habits.
+              </p>
+            </div>
+          </div>
+
+          <div className="text-center md:text-right">
+            <p className="text-sm text-gray-600">Monthly income</p>
+
+            <p className="text-2xl font-bold text-gray-800">
+              {formatCurrency(monthlyIncome)}
+            </p>
+          </div>
+        </motion.div>
+
+      </div>
     </div>
   );
 };

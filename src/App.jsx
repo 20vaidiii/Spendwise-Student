@@ -1,3 +1,4 @@
+
 import React from "react";
 
 import {
@@ -7,44 +8,50 @@ import {
   Navigate,
 } from "react-router-dom";
 
-/* ======================================================
-    USER PAGES
-====================================================== */
+/* USER PAGES */
 
 import Login from "./user/pages/Login";
+import ForgotPassword from "./user/pages/ForgotPassword";
 import Register from "./user/pages/Register";
+import Contact from "./user/pages/Contact";
+
 import Dashboard from "./user/pages/Dashboard";
 import Announcements from "./user/pages/Announcements";
 import Expenses from "./user/pages/Expenses";
 import Income from "./user/pages/Income";
-import Budget from "./user/pages/Budget";
 import Savings from "./user/pages/Savings";
 import Goals from "./user/pages/Goals";
 import Reports from "./user/pages/Reports";
 import Profile from "./user/pages/Profile";
+import Feedback from "./user/pages/Feedback";
 
-/* ======================================================
-    USER LAYOUT + PROTECTION
-====================================================== */
+/* SPENDWISE AI PAGES */
+
+import AIAssistant from "./user/pages/AIAssistant";
+import AIAnalysis from "./user/pages/AIAnalysis";
+import AIUnusualExpenses from "./user/pages/AIUnusualExpenses";
+import AISuggestions from "./user/pages/AISuggestions";
+import AIChat from "./user/pages/AIChat";
+
+/* USER LAYOUT + PROTECTION */
 
 import MainLayout from "./layouts/MainLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
 
-/* ======================================================
-    ADMIN PAGES
-====================================================== */
+/* ADMIN PAGES */
 
 import AdminLogin from "./admin/pages/AdminLogin";
 import AdminDashboard from "./admin/pages/AdminDashboard";
 import Students from "./admin/pages/Students";
 import StudentDetails from "./admin/pages/StudentDetails";
 import ActivityLogs from "./admin/pages/ActivityLogs";
+import NotificationDetails from "./admin/pages/NotificationDetails";
 import AnnouncementsAdmin from "./admin/pages/Announcements";
 import AdminSettings from "./admin/pages/AdminSettings";
+import AdminFeedback from "./admin/pages/AdminFeedback";
+import AdminContactMessages from "./admin/pages/AdminContactMessages";
 
-/* ======================================================
-    ADMIN LAYOUT + PROTECTION
-====================================================== */
+/* ADMIN LAYOUT + PROTECTION */
 
 import AdminLayout from "./admin/layouts/AdminLayout";
 import AdminProtectedRoute from "./admin/components/AdminProtectedRoute";
@@ -52,40 +59,29 @@ import AdminProtectedRoute from "./admin/components/AdminProtectedRoute";
 const App = () => {
   return (
     <HashRouter>
-
       <Routes>
 
-        {/* ==================================================
-            ROOT
-        ================================================== */}
+        {/* ROOT */}
 
         <Route
           path="/"
-          element={
-            <Navigate
-              to="/login"
-              replace
-            />
-          }
+          element={<Navigate to="/login" replace />}
         />
 
-        {/* ==================================================
-            USER AUTH
-        ================================================== */}
+        {/* PUBLIC ROUTES */}
+
+        <Route path="/login" element={<Login />} />
 
         <Route
-          path="/login"
-          element={<Login />}
+          path="/forgot-password"
+          element={<ForgotPassword />}
         />
 
-        <Route
-          path="/register"
-          element={<Register />}
-        />
+        <Route path="/register" element={<Register />} />
 
-        {/* ==================================================
-            PROTECTED USER AREA
-        ================================================== */}
+        <Route path="/contact" element={<Contact />} />
+
+        {/* PROTECTED USER AREA */}
 
         <Route
           element={
@@ -95,83 +91,61 @@ const App = () => {
           }
         >
 
-          {/* DASHBOARD */}
+          <Route path="/dashboard" element={<Dashboard />} />
+
+          <Route path="/announcements" element={<Announcements />} />
+
+          <Route path="/expenses" element={<Expenses />} />
+
+          <Route path="/income" element={<Income />} />
+
+          <Route path="/savings" element={<Savings />} />
+
+          <Route path="/goals" element={<Goals />} />
+
+          <Route path="/reports" element={<Reports />} />
+
+          {/* SPENDWISE AI */}
 
           <Route
-            path="/dashboard"
-            element={<Dashboard />}
+            path="/ai-assistant"
+            element={<AIAssistant />}
           />
-
-          {/* ANNOUNCEMENTS */}
 
           <Route
-            path="/announcements"
-            element={<Announcements />}
+            path="/ai-assistant/analysis"
+            element={<AIAnalysis />}
           />
-
-          {/* EXPENSES */}
 
           <Route
-            path="/expenses"
-            element={<Expenses />}
+            path="/ai-assistant/unusual-expenses"
+            element={<AIUnusualExpenses />}
           />
-
-          {/* INCOME */}
 
           <Route
-            path="/income"
-            element={<Income />}
+            path="/ai-assistant/suggestions"
+            element={<AISuggestions />}
           />
-
-          {/* BUDGET */}
 
           <Route
-            path="/budget"
-            element={<Budget />}
+            path="/ai-assistant/chat"
+            element={<AIChat />}
           />
 
-          {/* SAVINGS */}
+          <Route path="/feedback" element={<Feedback />} />
 
-          <Route
-            path="/savings"
-            element={<Savings />}
-          />
-
-          {/* GOALS */}
-
-          <Route
-            path="/goals"
-            element={<Goals />}
-          />
-
-          {/* REPORTS */}
-
-          <Route
-            path="/reports"
-            element={<Reports />}
-          />
-
-          {/* PROFILE */}
-
-          <Route
-            path="/profile"
-            element={<Profile />}
-          />
+          <Route path="/profile" element={<Profile />} />
 
         </Route>
 
-        {/* ==================================================
-            ADMIN LOGIN
-        ================================================== */}
+        {/* ADMIN LOGIN */}
 
         <Route
           path="/admin/login"
           element={<AdminLogin />}
         />
 
-        {/* ==================================================
-            PROTECTED ADMIN AREA
-        ================================================== */}
+        {/* PROTECTED ADMIN AREA */}
 
         <Route
           element={
@@ -181,66 +155,43 @@ const App = () => {
           }
         >
 
-          {/* ADMIN DASHBOARD */}
+          <Route path="/admin/dashboard" element={<AdminDashboard />} />
+
+          <Route path="/admin/students" element={<Students />} />
+
+          <Route path="/admin/students/:id" element={<StudentDetails />} />
+
+          <Route path="/admin/activity" element={<ActivityLogs />} />
+
+          <Route path="/admin/feedback" element={<AdminFeedback />} />
 
           <Route
-            path="/admin/dashboard"
-            element={<AdminDashboard />}
+            path="/admin/contact-messages"
+            element={<AdminContactMessages />}
           />
-
-          {/* STUDENTS */}
 
           <Route
-            path="/admin/students"
-            element={<Students />}
+            path="/admin/notifications/:id"
+            element={<NotificationDetails />}
           />
-
-          {/* STUDENT DETAILS */}
-
-          <Route
-            path="/admin/students/:id"
-            element={<StudentDetails />}
-          />
-
-          {/* ACTIVITY LOGS */}
-
-          <Route
-            path="/admin/activity"
-            element={<ActivityLogs />}
-          />
-
-          {/* ADMIN ANNOUNCEMENTS */}
 
           <Route
             path="/admin/announcements"
             element={<AnnouncementsAdmin />}
           />
 
-          {/* ADMIN SETTINGS */}
-
-          <Route
-            path="/admin/settings"
-            element={<AdminSettings />}
-          />
+          <Route path="/admin/settings" element={<AdminSettings />} />
 
         </Route>
 
-        {/* ==================================================
-            FALLBACK
-        ================================================== */}
+        {/* FALLBACK */}
 
         <Route
           path="*"
-          element={
-            <Navigate
-              to="/login"
-              replace
-            />
-          }
+          element={<Navigate to="/login" replace />}
         />
 
       </Routes>
-
     </HashRouter>
   );
 };

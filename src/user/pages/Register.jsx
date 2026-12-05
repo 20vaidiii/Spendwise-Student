@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -13,14 +14,14 @@ import {
 } from "react-icons/fa";
 
 import { useAuth } from "../../context/AuthContext";
+import GoogleLoginButton from "../components/GoogleLoginButton";
 
 const Register = () => {
   const navigate = useNavigate();
   const { register } = useAuth();
 
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] =
-    useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -31,10 +32,8 @@ const Register = () => {
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
 
-  // =================================
-  // HANDLE INPUT CHANGES
-  // =================================
   const handleChange = (e) => {
     const { name, value } = e.target;
 
@@ -43,142 +42,104 @@ const Register = () => {
       [name]: value,
     }));
 
-    if (error) {
-      setError("");
-    }
-
-    if (success) {
-      setSuccess("");
-    }
+    if (error) setError("");
+    if (success) setSuccess("");
   };
 
-  // =================================
-  // HANDLE REGISTRATION
-  // =================================
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (isLoading) return;
 
     setError("");
     setSuccess("");
 
-    // IMPORTANT:
-    // Read actual values directly from the form.
-    // This helps with mobile browser autofill.
     const submittedData = new FormData(e.currentTarget);
 
-    const name = String(
-      submittedData.get("name") || ""
-    ).trim();
+    const name = String(submittedData.get("name") || "").trim();
 
-    const email = String(
-      submittedData.get("email") || ""
-    )
+    const email = String(submittedData.get("email") || "")
       .trim()
       .toLowerCase();
 
-    const password = String(
-      submittedData.get("password") || ""
-    );
+    const password = String(submittedData.get("password") || "");
 
     const confirmPassword = String(
       submittedData.get("confirmPassword") || ""
     );
 
-    // =================================
-    // EMPTY FIELD VALIDATION
-    // =================================
-    if (
-      !name ||
-      !email ||
-      !password ||
-      !confirmPassword
-    ) {
+    if (!name || !email || !password || !confirmPassword) {
       setError("Please fill in all fields.");
       return;
     }
 
-    // =================================
-    // NAME VALIDATION
-    // =================================
     if (name.length < 2) {
-      setError(
-        "Name must contain at least 2 characters."
-      );
+      setError("Name must contain at least 2 characters.");
       return;
     }
 
-    // =================================
-    // EMAIL VALIDATION
-    // =================================
-    const emailPattern =
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (!emailPattern.test(email)) {
       setError("Please enter a valid email address.");
       return;
     }
 
-    // =================================
-    // PASSWORD VALIDATION
-    // =================================
     if (password.length < 6) {
-      setError(
-        "Password must contain at least 6 characters."
-      );
+      setError("Password must contain at least 6 characters.");
       return;
     }
 
-    // =================================
-    // CONFIRM PASSWORD
-    // =================================
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
     }
 
-    // =================================
-    // REGISTER USING AUTH CONTEXT
-    // IMPORTANT:
-    // AuthContext expects an OBJECT.
-    // =================================
-    const result = register({
-      name,
-      email,
-      password,
-    });
+    try {
+      setIsLoading(true);
 
-    if (!result.success) {
-      setError(result.message);
-      return;
+      const result = await register({
+        name,
+        email,
+        password,
+      });
+
+      if (!result || !result.success) {
+        setError(
+          result?.message || "Registration failed. Please try again."
+        );
+        return;
+      }
+
+      setSuccess(
+        "Account created successfully! Redirecting to login..."
+      );
+
+      setFormData({
+        name: "",
+        email: "",
+        password: "",
+        confirmPassword: "",
+      });
+
+      setTimeout(() => {
+        navigate("/login");
+      }, 1200);
+    } catch (error) {
+      console.error("Registration Error:", error);
+
+      setError(
+        error.message || "Something went wrong. Please try again."
+      );
+    } finally {
+      setIsLoading(false);
     }
-
-    // =================================
-    // REGISTRATION SUCCESS
-    // =================================
-    setSuccess(
-      "Account created successfully! Redirecting to login..."
-    );
-
-    // Clear form
-    setFormData({
-      name: "",
-      email: "",
-      password: "",
-      confirmPassword: "",
-    });
-
-    // Redirect to login
-    setTimeout(() => {
-      navigate("/login");
-    }, 1200);
   };
 
   return (
-    <div className="min-h-screen w-full bg-gradient-to-br from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] flex items-center justify-center px-4 py-8 overflow-hidden">
+    <div className="relative min-h-screen w-full bg-gradient-to-br from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] flex items-center justify-center px-4 py-8 overflow-hidden">
 
-      {/* =================================
-          BACKGROUND DECORATIONS
-      ================================= */}
+      {/* BACKGROUND DECORATIONS */}
 
       <motion.div
         animate={{
@@ -206,9 +167,7 @@ const Register = () => {
         className="absolute bottom-10 right-5 md:right-16 w-28 h-28 md:w-40 md:h-40 bg-[#7AACEB]/30 rounded-full blur-2xl"
       />
 
-      {/* =================================
-          MAIN CARD
-      ================================= */}
+      {/* MAIN CARD */}
 
       <motion.div
         initial={{
@@ -228,9 +187,7 @@ const Register = () => {
       >
         <div className="grid grid-cols-1 md:grid-cols-2">
 
-          {/* =================================
-              LEFT SIDE
-          ================================= */}
+          {/* LEFT SIDE */}
 
           <div className="hidden md:flex relative bg-gradient-to-br from-[#7AACEB] via-[#C6EBFD] to-[#E0FFFA] p-10 lg:p-14 flex-col justify-center overflow-hidden">
 
@@ -262,19 +219,12 @@ const Register = () => {
 
             <div className="relative z-10">
 
-              {/* Logo */}
+              {/* LOGO */}
+
               <motion.div
-                initial={{
-                  opacity: 0,
-                  x: -30,
-                }}
-                animate={{
-                  opacity: 1,
-                  x: 0,
-                }}
-                transition={{
-                  delay: 0.2,
-                }}
+                initial={{ opacity: 0, x: -30 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.2 }}
                 className="flex items-center gap-3 mb-8"
               >
                 <div className="w-14 h-14 rounded-2xl bg-white shadow-lg flex items-center justify-center text-[#7AACEB]">
@@ -285,26 +235,18 @@ const Register = () => {
                   <h1 className="text-2xl font-bold text-[#374151]">
                     SpendWise
                   </h1>
-
                   <p className="text-sm text-[#6B7280]">
                     Student Finance
                   </p>
                 </div>
               </motion.div>
 
-              {/* Heading */}
+              {/* HEADING */}
+
               <motion.h2
-                initial={{
-                  opacity: 0,
-                  y: 20,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
-                transition={{
-                  delay: 0.3,
-                }}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.3 }}
                 className="text-4xl lg:text-5xl font-bold text-[#374151] leading-tight mb-5"
               >
                 Start your
@@ -315,17 +257,9 @@ const Register = () => {
               </motion.h2>
 
               <motion.p
-                initial={{
-                  opacity: 0,
-                  y: 20,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
-                transition={{
-                  delay: 0.4,
-                }}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.4 }}
                 className="text-[#4B5563] text-base lg:text-lg leading-relaxed max-w-md"
               >
                 Create your SpendWise account and take
@@ -333,24 +267,17 @@ const Register = () => {
                 and smart money management.
               </motion.p>
 
-              {/* Features */}
+              {/* FEATURES */}
+
               <motion.div
-                initial={{
-                  opacity: 0,
-                  y: 20,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
-                transition={{
-                  delay: 0.5,
-                }}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.5 }}
                 className="mt-8 space-y-4"
               >
                 {[
                   "Track your daily expenses",
-                  "Set smart budgets",
+                  "Manage your finances",
                   "Build your savings",
                 ].map((item) => (
                   <div
@@ -370,13 +297,12 @@ const Register = () => {
             </div>
           </div>
 
-          {/* =================================
-              RIGHT SIDE
-          ================================= */}
+          {/* RIGHT SIDE - REGISTER FORM */}
 
-          <div className="p-6 sm:p-8 md:p-10 lg:p-14">
+          <div className="p-6 sm:p-8 md:p-10 lg:p-14 flex flex-col justify-center">
 
-            {/* Mobile Logo */}
+            {/* MOBILE LOGO */}
+
             <div className="flex md:hidden items-center justify-center gap-3 mb-7">
               <div className="w-12 h-12 rounded-2xl bg-[#E0FFFA] flex items-center justify-center text-[#7AACEB]">
                 <FaWallet className="text-xl" />
@@ -386,15 +312,15 @@ const Register = () => {
                 <h1 className="text-xl font-bold text-[#374151]">
                   SpendWise
                 </h1>
-
                 <p className="text-xs text-[#6B7280]">
                   Student Finance
                 </p>
               </div>
             </div>
 
-            {/* Heading */}
-            <div className="mb-7">
+            {/* HEADING */}
+
+            <div className="mb-5 text-center">
               <h2 className="text-3xl font-bold text-[#374151]">
                 Create Account
               </h2>
@@ -404,43 +330,60 @@ const Register = () => {
               </p>
             </div>
 
-            {/* Error */}
+            {/* GOOGLE REGISTRATION */}
+
+            <GoogleLoginButton
+              onError={(message) => {
+                setError(message);
+                setSuccess("");
+              }}
+              onSuccess={() => {
+                setError("");
+                setSuccess("Google registration/login successful!");
+
+                setTimeout(() => {
+                  navigate("/dashboard");
+                }, 500);
+              }}
+            />
+
+            {/* OR DIVIDER */}
+
+            <div className="flex items-center gap-3 mb-5">
+              <div className="flex-1 h-px bg-[#D1D5DB]" />
+
+              <span className="text-xs font-medium text-[#9CA3AF]">
+                OR
+              </span>
+
+              <div className="flex-1 h-px bg-[#D1D5DB]" />
+            </div>
+
+            {/* ERROR */}
+
             {error && (
               <motion.div
-                initial={{
-                  opacity: 0,
-                  y: -10,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
                 className="mb-5 p-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm"
               >
                 {error}
               </motion.div>
             )}
 
-            {/* Success */}
+            {/* SUCCESS */}
+
             {success && (
               <motion.div
-                initial={{
-                  opacity: 0,
-                  y: -10,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
                 className="mb-5 p-3 rounded-xl bg-green-50 border border-green-200 text-green-600 text-sm"
               >
                 {success}
               </motion.div>
             )}
 
-            {/* =================================
-                FORM
-            ================================= */}
+            {/* REGISTRATION FORM */}
 
             <form
               onSubmit={handleSubmit}
@@ -448,7 +391,8 @@ const Register = () => {
               className="space-y-5"
             >
 
-              {/* Name */}
+              {/* NAME */}
+
               <div>
                 <label
                   htmlFor="register-name"
@@ -473,7 +417,8 @@ const Register = () => {
                 </div>
               </div>
 
-              {/* Email */}
+              {/* EMAIL */}
+
               <div>
                 <label
                   htmlFor="register-email"
@@ -499,7 +444,8 @@ const Register = () => {
                 </div>
               </div>
 
-              {/* Password */}
+              {/* PASSWORD */}
+
               <div>
                 <label
                   htmlFor="register-password"
@@ -513,11 +459,7 @@ const Register = () => {
 
                   <input
                     id="register-password"
-                    type={
-                      showPassword
-                        ? "text"
-                        : "password"
-                    }
+                    type={showPassword ? "text" : "password"}
                     name="password"
                     value={formData.password}
                     onChange={handleChange}
@@ -529,22 +471,14 @@ const Register = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      setShowPassword(
-                        (previous) => !previous
-                      )
+                      setShowPassword((previous) => !previous)
                     }
                     className="absolute right-4 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#7AACEB]"
                     aria-label={
-                      showPassword
-                        ? "Hide password"
-                        : "Show password"
+                      showPassword ? "Hide password" : "Show password"
                     }
                   >
-                    {showPassword ? (
-                      <FaEyeSlash />
-                    ) : (
-                      <FaEye />
-                    )}
+                    {showPassword ? <FaEyeSlash /> : <FaEye />}
                   </button>
                 </div>
 
@@ -553,7 +487,8 @@ const Register = () => {
                 </p>
               </div>
 
-              {/* Confirm Password */}
+              {/* CONFIRM PASSWORD */}
+
               <div>
                 <label
                   htmlFor="register-confirmPassword"
@@ -568,9 +503,7 @@ const Register = () => {
                   <input
                     id="register-confirmPassword"
                     type={
-                      showConfirmPassword
-                        ? "text"
-                        : "password"
+                      showConfirmPassword ? "text" : "password"
                     }
                     name="confirmPassword"
                     value={formData.confirmPassword}
@@ -583,9 +516,7 @@ const Register = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      setShowConfirmPassword(
-                        (previous) => !previous
-                      )
+                      setShowConfirmPassword((previous) => !previous)
                     }
                     className="absolute right-4 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#7AACEB]"
                     aria-label={
@@ -594,31 +525,30 @@ const Register = () => {
                         : "Show confirm password"
                     }
                   >
-                    {showConfirmPassword ? (
-                      <FaEyeSlash />
-                    ) : (
-                      <FaEye />
-                    )}
+                    {showConfirmPassword ? <FaEyeSlash /> : <FaEye />}
                   </button>
                 </div>
               </div>
 
-              {/* Create Account */}
+              {/* CREATE ACCOUNT BUTTON */}
+
               <motion.button
                 type="submit"
+                disabled={isLoading}
                 whileHover={{
-                  scale: 1.02,
+                  scale: isLoading ? 1 : 1.02,
                 }}
                 whileTap={{
-                  scale: 0.98,
+                  scale: isLoading ? 1 : 0.98,
                 }}
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#7AACEB] to-[#EF99B4] text-white font-semibold shadow-lg shadow-[#7AACEB]/20 hover:shadow-xl"
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#7AACEB] to-[#EF99B4] text-white font-semibold shadow-lg shadow-[#7AACEB]/20 hover:shadow-xl disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                Create Account
+                {isLoading ? "Creating Account..." : "Create Account"}
               </motion.button>
             </form>
 
-            {/* Login Link */}
+            {/* LOGIN LINK */}
+
             <p className="text-center text-sm text-[#6B7280] mt-7">
               Already have an account?{" "}
               <Link

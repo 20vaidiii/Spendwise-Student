@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+
+import React, { useMemo } from "react";
 import { motion } from "framer-motion";
 
 import {
@@ -6,11 +7,10 @@ import {
   FaChartPie,
   FaWallet,
   FaPiggyBank,
-  FaArrowUp,
-  FaArrowDown,
   FaLightbulb,
   FaTrophy,
   FaMoneyBillWave,
+  FaFilePdf,
 } from "react-icons/fa";
 
 import {
@@ -28,278 +28,532 @@ import {
   Bar,
 } from "recharts";
 
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+
 import { useExpenses } from "../../context/ExpenseContext";
+
+const TIME_ZONE = "Asia/Kolkata";
+
+const COLORS = [
+  "#7AACEB",
+  "#EF99B4",
+  "#67C9B7",
+  "#F5B97B",
+  "#A99AEF",
+  "#F28C8C",
+  "#82C7E8",
+  "#B5D99C",
+];
+
+const formatCurrency = (amount) => {
+  return `₹${Number(amount || 0).toLocaleString("en-IN", {
+    maximumFractionDigits: 2,
+  })}`;
+};
+
+// Get date parts according to Indian time.
+const getIndiaDateParts = (date = new Date()) => {
+  const parts = new Intl.DateTimeFormat("en-IN", {
+    timeZone: TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+
+  return {
+    year: Number(parts.find((part) => part.type === "year").value),
+    month: Number(parts.find((part) => part.type === "month").value),
+    day: Number(parts.find((part) => part.type === "day").value),
+  };
+};
+
+// Convert an expense date into YYYY-MM-DD using India time.
+const getExpenseDateKey = (date) => {
+  if (!date) return null;
+
+  if (
+    typeof date === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(date)
+  ) {
+    return date;
+  }
+
+  const parsedDate = new Date(date);
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    return null;
+  }
+
+  const parts = getIndiaDateParts(parsedDate);
+
+  return `${parts.year}-${String(parts.month).padStart(
+    2,
+    "0"
+  )}-${String(parts.day).padStart(2, "0")}`;
+};
+
+const getMonthKey = (year, month) => {
+  return `${year}-${String(month).padStart(2, "0")}`;
+};
 
 const Reports = () => {
   const {
-    expenses,
-    monthlyIncome,
-    totalExpenses,
+    expenses = [],
+    monthlyIncome = 0,
+    monthlyExpenses,
     currentSavings,
-    savingsPercentage,
-    spendingScore,
-    highestSpendingCategory,
+    spendingScore = 0,
   } = useExpenses();
 
-  /* ==========================================
-     MONTHLY SPENDING DATA
-  ========================================== */
+  const today = new Date();
+  const indiaDate = getIndiaDateParts(today);
 
+  const currentYear = indiaDate.year;
+  const currentMonth = indiaDate.month;
+
+  const currentMonthKey = getMonthKey(
+    currentYear,
+    currentMonth
+  );
+
+  const income = Number(monthlyIncome) || 0;
+
+  // Current month's expenses.
+  const currentMonthExpenses = useMemo(() => {
+    return expenses.filter((expense) => {
+      const dateKey = getExpenseDateKey(expense.date);
+
+      return dateKey?.slice(0, 7) === currentMonthKey;
+    });
+  }, [expenses, currentMonthKey]);
+
+  // Calculate the current month's expense total.
+  const calculatedMonthTotal = useMemo(() => {
+    return currentMonthExpenses.reduce(
+      (sum, expense) =>
+        sum + Math.max(0, Number(expense.amount) || 0),
+      0
+    );
+  }, [currentMonthExpenses]);
+
+  const currentMonthTotal =
+    Number.isFinite(Number(monthlyExpenses))
+      ? Number(monthlyExpenses)
+      : calculatedMonthTotal;
+
+  // Keep savings consistent with ExpenseContext.
+  const calculatedSavings = Math.max(
+    income - currentMonthTotal,
+    0
+  );
+
+  const monthlySavings =
+    Number.isFinite(Number(currentSavings))
+      ? Number(currentSavings)
+      : calculatedSavings;
+
+  const monthlySavingsRate =
+    income > 0
+      ? (monthlySavings / income) * 100
+      : 0;
+
+  const expenseRate =
+    income > 0
+      ? (currentMonthTotal / income) * 100
+      : 0;
+
+  // Last six months spending trend.
   const monthlySpending = useMemo(() => {
-    const now = new Date();
-
     const months = [];
 
     for (let i = 5; i >= 0; i--) {
       const date = new Date(
-        now.getFullYear(),
-        now.getMonth() - i,
-        1
+        Date.UTC(currentYear, currentMonth - 1 - i, 1)
       );
 
+      const year = date.getUTCFullYear();
+      const month = date.getUTCMonth() + 1;
+      const monthKey = getMonthKey(year, month);
+
+      const total = expenses.reduce((sum, expense) => {
+        const expenseDateKey = getExpenseDateKey(
+          expense.date
+        );
+
+        if (expenseDateKey?.slice(0, 7) === monthKey) {
+          return (
+            sum + Math.max(0, Number(expense.amount) || 0)
+          );
+        }
+
+        return sum;
+      }, 0);
+
+      const monthLabel = date.toLocaleString("en-IN", {
+        month: "short",
+        timeZone: "UTC",
+      });
+
       months.push({
-        month: date.toLocaleDateString("en-IN", {
-          month: "short",
-        }),
-        monthNumber: date.getMonth(),
-        year: date.getFullYear(),
-        amount: 0,
+        month:
+          year !== currentYear
+            ? `${monthLabel} '${String(year).slice(-2)}`
+            : monthLabel,
+        spending: total,
       });
     }
 
-    expenses.forEach((expense) => {
-      const expenseDate = new Date(
-        `${expense.date}T00:00:00`
+    return months;
+  }, [expenses, currentYear, currentMonth]);
+
+  // Category-wise spending for the current month.
+  const categoryData = useMemo(() => {
+    const categoryTotals = {};
+
+    currentMonthExpenses.forEach((expense) => {
+      const category = expense.category?.trim() || "Other";
+
+      const amount = Math.max(
+        0,
+        Number(expense.amount) || 0
       );
 
-      const month = expenseDate.getMonth();
-      const year = expenseDate.getFullYear();
+      categoryTotals[category] =
+        (categoryTotals[category] || 0) + amount;
+    });
 
-      const matchingMonth = months.find(
-        (item) =>
-          item.monthNumber === month &&
-          item.year === year
+    return Object.entries(categoryTotals)
+      .map(([name, value]) => ({
+        name,
+        value,
+      }))
+      .sort((a, b) => b.value - a.value);
+  }, [currentMonthExpenses]);
+
+  const pieData = categoryData.slice(0, 6);
+
+  const highestCategory =
+    categoryData.length > 0
+      ? categoryData[0].name
+      : "None";
+
+  const highestCategoryAmount =
+    categoryData.length > 0
+      ? categoryData[0].value
+      : 0;
+
+  // Smart financial insight.
+  const reportInsight = useMemo(() => {
+    if (income <= 0) {
+      return "Add your monthly income to start understanding your financial health.";
+    }
+
+    if (currentMonthTotal > income) {
+      return "Your expenses are higher than your monthly income. Review your spending and try reducing non-essential expenses.";
+    }
+
+    if (monthlySavingsRate >= 30) {
+      return "Great work! You are saving at least 30% of your monthly income. Keep it up!";
+    }
+
+    if (monthlySavingsRate >= 10) {
+      return "You are maintaining some savings. Try increasing your savings gradually.";
+    }
+
+    return "Your savings are currently low. Review your category-wise expenses and work towards improving your savings.";
+  }, [income, currentMonthTotal, monthlySavingsRate]);
+
+  // Generate PDF monthly report - Direct Download.
+  const downloadMonthlyReport = async () => {
+    try {
+      const doc = new jsPDF();
+
+      const monthName = new Date(
+        Date.UTC(currentYear, currentMonth - 1, 1)
+      ).toLocaleString("en-IN", {
+        month: "long",
+        timeZone: "UTC",
+      });
+
+      const reportDate = new Intl.DateTimeFormat("en-IN", {
+        timeZone: TIME_ZONE,
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      }).format(today);
+
+      // PDF heading.
+      doc.setFontSize(22);
+      doc.setTextColor(65, 115, 170);
+      doc.text("SpendWise Student", 14, 20);
+
+      doc.setFontSize(15);
+      doc.setTextColor(50, 50, 50);
+      doc.text("Monthly Financial Report", 14, 31);
+
+      doc.setFontSize(10);
+      doc.setTextColor(100, 100, 100);
+
+      doc.text(
+        `Report Period: ${monthName} ${currentYear}`,
+        14,
+        40
       );
 
-      if (matchingMonth) {
-        matchingMonth.amount += Number(
-          expense.amount || 0
+      doc.text(`Generated On: ${reportDate}`, 14, 46);
+
+      // Financial summary.
+      autoTable(doc, {
+        startY: 55,
+        head: [["Financial Summary", "Amount"]],
+        body: [
+          ["Monthly Income", formatCurrency(income)],
+          [
+            "Monthly Expenses",
+            formatCurrency(currentMonthTotal),
+          ],
+          [
+            "Estimated Savings",
+            formatCurrency(monthlySavings),
+          ],
+          [
+            "Savings Rate",
+            `${monthlySavingsRate.toFixed(1)}%`,
+          ],
+          ["Expense Rate", `${expenseRate.toFixed(1)}%`],
+        ],
+        theme: "grid",
+        headStyles: {
+          fillColor: [122, 172, 235],
+        },
+        styles: {
+          fontSize: 10,
+          cellPadding: 4,
+        },
+      });
+
+      // Category-wise report.
+      const categoryRows = categoryData.map((category) => [
+        category.name,
+        formatCurrency(category.value),
+        currentMonthTotal > 0
+          ? `${(
+              (category.value / currentMonthTotal) *
+              100
+            ).toFixed(1)}%`
+          : "0%",
+      ]);
+
+      let nextY = doc.lastAutoTable.finalY + 12;
+
+      doc.setFontSize(13);
+      doc.setTextColor(50, 50, 50);
+      doc.text("Category-wise Spending", 14, nextY);
+
+      autoTable(doc, {
+        startY: nextY + 5,
+        head: [["Category", "Amount Spent", "Percentage"]],
+        body:
+          categoryRows.length > 0
+            ? categoryRows
+            : [["No expenses recorded", "-", "-"]],
+        theme: "grid",
+        headStyles: {
+          fillColor: [103, 201, 183],
+        },
+        styles: {
+          fontSize: 9,
+          cellPadding: 4,
+        },
+      });
+
+      // Individual expense details.
+      nextY = doc.lastAutoTable.finalY + 12;
+
+      doc.setFontSize(13);
+      doc.text("Individual Expense Details", 14, nextY);
+
+      const expenseRows = currentMonthExpenses.map(
+        (expense) => [
+          getExpenseDateKey(expense.date) || "-",
+          expense.title ||
+            expense.description ||
+            "Expense",
+          expense.category || "Other",
+          formatCurrency(expense.amount),
+        ]
+      );
+
+      autoTable(doc, {
+        startY: nextY + 5,
+        head: [["Date", "Description", "Category", "Amount"]],
+        body:
+          expenseRows.length > 0
+            ? expenseRows
+            : [["-", "No expenses recorded", "-", "-"]],
+        theme: "grid",
+        headStyles: {
+          fillColor: [239, 153, 180],
+        },
+        styles: {
+          fontSize: 8,
+          cellPadding: 3,
+          overflow: "linebreak",
+        },
+        columnStyles: {
+          0: { cellWidth: 30 },
+          1: { cellWidth: 65 },
+          2: { cellWidth: 45 },
+          3: { cellWidth: 35 },
+        },
+      });
+
+      // Footer on every page.
+      const pageCount = doc.internal.getNumberOfPages();
+
+      for (let i = 1; i <= pageCount; i++) {
+        doc.setPage(i);
+
+        const pageHeight = doc.internal.pageSize.height;
+        const pageWidth = doc.internal.pageSize.width;
+
+        doc.setFontSize(8);
+        doc.setTextColor(130, 130, 130);
+
+        doc.text(
+          "Generated by SpendWise Student",
+          14,
+          pageHeight - 10
+        );
+
+        doc.text(
+          `Page ${i} of ${pageCount}`,
+          pageWidth - 35,
+          pageHeight - 10
         );
       }
-    });
 
-    return months;
-  }, [expenses]);
+      // Generate PDF file and directly download it.
+      // navigator.share() is intentionally not used because
+      // it opens the macOS/iOS Share menu.
+      const fileName = `SpendWise_Monthly_Report_${currentYear}_${String(
+        currentMonth
+      ).padStart(2, "0")}.pdf`;
 
-  /* ==========================================
-     CATEGORY DATA
-  ========================================== */
+      doc.save(fileName);
+    } catch (error) {
+      if (error.name === "AbortError") {
+        return;
+      }
 
-  const categoryData = useMemo(() => {
-    const categories = {};
+      console.error("Monthly report PDF error:", error);
 
-    expenses.forEach((expense) => {
-      const category =
-        expense.category || "Other";
-
-      categories[category] =
-        (categories[category] || 0) +
-        Number(expense.amount || 0);
-    });
-
-    return Object.entries(categories)
-      .map(([name, amount]) => ({
-        name,
-        amount,
-      }))
-      .sort((a, b) => b.amount - a.amount);
-  }, [expenses]);
-
-  /* ==========================================
-     PIE CHART DATA
-  ========================================== */
-
-  const pieData = useMemo(() => {
-    return categoryData.slice(0, 6);
-  }, [categoryData]);
-
-  /* ==========================================
-     SAVINGS DATA
-  ========================================== */
-
-  const savingsRate =
-    Number(monthlyIncome) > 0
-      ? Math.max(
-          ((Number(monthlyIncome) -
-            Number(totalExpenses)) /
-            Number(monthlyIncome)) *
-            100,
-          0
-        )
-      : 0;
-
-  const expenseRate =
-    Number(monthlyIncome) > 0
-      ? Math.min(
-          (Number(totalExpenses) /
-            Number(monthlyIncome)) *
-            100,
-          100
-        )
-      : 0;
-
-  /* ==========================================
-     REPORT INSIGHT
-  ========================================== */
-
-  const reportInsight = useMemo(() => {
-    if (!monthlyIncome) {
-      return "Set your monthly income to unlock more detailed financial insights.";
+      alert(
+        "Unable to generate the report. Please try again."
+      );
     }
-
-    if (expenseRate > 80) {
-      return "Your spending is taking up a large part of your income. Try reducing non-essential expenses.";
-    }
-
-    if (expenseRate > 60) {
-      return "Your spending is moderate. Keep an eye on your highest spending categories.";
-    }
-
-    if (savingsRate >= 30) {
-      return "Excellent! You are maintaining a strong savings rate.";
-    }
-
-    if (savingsRate >= 20) {
-      return "Good progress! A little more consistency could help you reach your goals faster.";
-    }
-
-    return "Try creating a small weekly saving target to gradually improve your savings.";
-  }, [monthlyIncome, expenseRate, savingsRate]);
+  };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 py-6">
+    <div className="min-h-screen bg-[#F8FBFF] px-4 py-8 md:px-8">
 
-      {/* ==========================================
-          HERO
-      ========================================== */}
+      {/* PAGE HEADER */}
 
-      <motion.section
-        initial={{
-          opacity: 0,
-          y: 25,
-        }}
-        animate={{
-          opacity: 1,
-          y: 0,
-        }}
-        className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#7AACEB] via-[#C6EBFD] to-[#E0FFFA] p-6 shadow-xl sm:p-8"
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="relative mb-8 overflow-hidden rounded-3xl bg-gradient-to-r from-[#C6EBFD] via-[#E0FFFA] to-[#FCE2DA] p-7 shadow-sm md:p-10"
       >
-        <div className="absolute -right-16 -top-16 h-52 w-52 rounded-full bg-white/30 blur-3xl" />
+        <div className="relative z-10 max-w-2xl">
 
-        <div className="absolute -bottom-20 left-1/3 h-52 w-52 rounded-full bg-[#EF99B4]/20 blur-3xl" />
+          <p className="mb-2 text-sm font-bold uppercase tracking-wider text-[#5B8FC9]">
+            Your Financial Overview
+          </p>
 
-        <div className="relative z-10">
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-white/70 px-4 py-2 text-xs font-bold text-[#374151]">
-            <FaChartLine className="text-[#7AACEB]" />
-            Financial Reports
-          </div>
-
-          <h1 className="text-3xl font-black tracking-tight text-[#374151] sm:text-4xl">
-            Understand your money better. 📊
+          <h1 className="text-3xl font-extrabold text-gray-800 md:text-4xl">
+            Reports & Analytics
           </h1>
 
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-[#6B7280] sm:text-base">
-            Explore your spending patterns, category breakdown,
-            monthly expenses, and savings performance in one place.
+          <p className="mt-3 text-sm leading-6 text-gray-600 md:text-base">
+            Understand your spending habits, track your savings,
+            and make smarter financial decisions.
           </p>
+
+          <motion.button
+            whileHover={{ scale: 1.04, y: -2 }}
+            whileTap={{ scale: 0.96 }}
+            onClick={downloadMonthlyReport}
+            className="mt-6 inline-flex items-center gap-3 rounded-xl bg-white px-6 py-3.5 text-sm font-extrabold text-[#5B8FC9] shadow-lg transition hover:bg-[#F8FAFC]"
+          >
+            <FaFilePdf className="text-lg text-[#EF99B4]" />
+            Download Monthly Report
+          </motion.button>
+
         </div>
-      </motion.section>
 
-      {/* ==========================================
-          SUMMARY CARDS
-      ========================================== */}
+        <FaChartLine className="absolute -bottom-7 -right-5 text-[180px] text-white/40" />
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      </motion.div>
+
+      {/* SUMMARY CARDS */}
+
+      <div className="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
 
         <ReportCard
           title="Monthly Income"
-          value={`₹${Number(
-            monthlyIncome || 0
-          ).toLocaleString("en-IN")}`}
+          value={formatCurrency(income)}
           icon={<FaWallet />}
-          iconClass="bg-[#C6EBFD] text-[#7AACEB]"
+          color="bg-[#C6EBFD]"
+          description="Your monthly income"
         />
 
         <ReportCard
-          title="Total Expenses"
-          value={`₹${Number(
-            totalExpenses || 0
-          ).toLocaleString("en-IN")}`}
+          title="Monthly Expenses"
+          value={formatCurrency(currentMonthTotal)}
           icon={<FaMoneyBillWave />}
-          iconClass="bg-[#FCE2DA] text-[#EF99B4]"
+          color="bg-[#FCE2DA]"
+          description="Spent this month"
         />
 
         <ReportCard
-          title="Current Savings"
-          value={`₹${Number(
-            currentSavings || 0
-          ).toLocaleString("en-IN")}`}
+          title="Estimated Savings"
+          value={formatCurrency(monthlySavings)}
           icon={<FaPiggyBank />}
-          iconClass="bg-[#E0FFFA] text-[#6FCF97]"
+          color="bg-[#E0FFFA]"
+          description="Income minus expenses"
         />
 
         <ReportCard
-          title="Spending Score"
-          value={`${Number(
-            spendingScore || 0
-          )}/100`}
-          icon={<FaTrophy />}
-          iconClass="bg-[#FFF7D6] text-[#F2C94C]"
+          title="Savings Rate"
+          value={`${monthlySavingsRate.toFixed(1)}%`}
+          icon={<FaChartPie />}
+          color="bg-[#F9E2EE]"
+          description="Percentage of income saved"
         />
 
-      </section>
+      </div>
 
-      {/* ==========================================
-          MONTHLY SPENDING
-      ========================================== */}
+      {/* SPENDING TREND */}
 
-      <motion.section
-        initial={{
-          opacity: 0,
-          y: 20,
-        }}
-        animate={{
-          opacity: 1,
-          y: 0,
-        }}
-        className="rounded-3xl border border-white/70 bg-white/80 p-5 shadow-lg backdrop-blur-xl sm:p-6"
-      >
-        <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-xl font-black text-[#374151]">
-              Monthly Spending
+      <div className="mb-8 grid grid-cols-1 gap-6 xl:grid-cols-3">
+
+        <div className="rounded-3xl bg-white p-6 shadow-sm xl:col-span-2">
+
+          <div className="mb-6">
+            <h2 className="text-xl font-extrabold text-gray-800">
+              Spending Trend
             </h2>
 
-            <p className="mt-1 text-xs text-[#9CA3AF]">
-              Your spending trend over the last six months.
+            <p className="mt-1 text-sm text-gray-500">
+              Your expenses over the last six months
             </p>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl bg-[#E0FFFA] px-3 py-2 text-xs font-bold text-[#374151]">
-            <FaChartLine className="text-[#7AACEB]" />
-            Spending Trend
-          </div>
-        </div>
-
-        {expenses.length === 0 ? (
-          <EmptyChart message="Add expenses to see your monthly spending trend." />
-        ) : (
-          <div className="h-[320px] w-full">
-            <ResponsiveContainer
-              width="100%"
-              height="100%"
-            >
+          {expenses.length > 0 ? (
+            <ResponsiveContainer width="100%" height={300}>
               <AreaChart data={monthlySpending}>
+
                 <defs>
                   <linearGradient
                     id="spendingGradient"
@@ -309,687 +563,406 @@ const Reports = () => {
                     y2="1"
                   >
                     <stop
-                      offset="0%"
+                      offset="5%"
                       stopColor="#7AACEB"
-                      stopOpacity={0.55}
+                      stopOpacity={0.4}
                     />
 
                     <stop
-                      offset="100%"
+                      offset="95%"
                       stopColor="#7AACEB"
-                      stopOpacity={0.05}
+                      stopOpacity={0}
                     />
                   </linearGradient>
                 </defs>
 
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke="#E5E7EB"
+                  vertical={false}
+                  stroke="#E8EEF5"
                 />
 
-                <XAxis
-                  dataKey="month"
-                  tick={{
-                    fontSize: 12,
-                    fill: "#6B7280",
-                  }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-
-                <YAxis
-                  tick={{
-                    fontSize: 11,
-                    fill: "#6B7280",
-                  }}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(value) =>
-                    `₹${value}`
-                  }
-                />
+                <XAxis dataKey="month" />
+                <YAxis />
 
                 <Tooltip
-                  formatter={(value) => [
-                    `₹${Number(
-                      value
-                    ).toLocaleString("en-IN")}`,
-                    "Expenses",
-                  ]}
-                  contentStyle={{
-                    borderRadius: "16px",
-                    border: "none",
-                    boxShadow:
-                      "0 10px 30px rgba(0,0,0,0.08)",
-                  }}
+                  formatter={(value) => formatCurrency(value)}
                 />
 
                 <Area
                   type="monotone"
-                  dataKey="amount"
+                  dataKey="spending"
                   stroke="#7AACEB"
                   strokeWidth={3}
                   fill="url(#spendingGradient)"
                 />
+
               </AreaChart>
             </ResponsiveContainer>
-          </div>
-        )}
-      </motion.section>
-
-      {/* ==========================================
-          CATEGORY + SAVINGS
-      ========================================== */}
-
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-
-        {/* CATEGORY PIE */}
-
-        <motion.section
-          initial={{
-            opacity: 0,
-            x: -20,
-          }}
-          animate={{
-            opacity: 1,
-            x: 0,
-          }}
-          className="rounded-3xl border border-white/70 bg-white/80 p-5 shadow-lg backdrop-blur-xl sm:p-6"
-        >
-          <div className="mb-4">
-            <h2 className="text-xl font-black text-[#374151]">
-              Category Analysis
-            </h2>
-
-            <p className="mt-1 text-xs text-[#9CA3AF]">
-              See where most of your money is going.
-            </p>
-          </div>
-
-          {categoryData.length === 0 ? (
-            <EmptyChart message="Add expenses to see your category analysis." />
           ) : (
-            <>
-              <div className="h-[270px]">
-                <ResponsiveContainer
-                  width="100%"
-                  height="100%"
-                >
-                  <PieChart>
-                    <Pie
-                      data={pieData}
-                      dataKey="amount"
-                      nameKey="name"
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={65}
-                      outerRadius={95}
-                      paddingAngle={3}
-                    >
-                      {pieData.map(
-                        (_, index) => (
-                          <Cell
-                            key={`cell-${index}`}
-                            fill={
-                              [
-                                "#7AACEB",
-                                "#EF99B4",
-                                "#6FCF97",
-                                "#F2C94C",
-                                "#C6EBFD",
-                                "#FCE2DA",
-                              ][index % 6]
-                            }
-                          />
-                        )
-                      )}
-                    </Pie>
-
-                    <Tooltip
-                      formatter={(value) =>
-                        `₹${Number(
-                          value
-                        ).toLocaleString("en-IN")}`
-                      }
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-
-              <div className="space-y-2">
-                {pieData.map(
-                  (category, index) => (
-                    <div
-                      key={category.name}
-                      className="flex items-center justify-between rounded-xl bg-[#F8FAFC] px-3 py-2"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-3 w-3 rounded-full"
-                          style={{
-                            backgroundColor:
-                              [
-                                "#7AACEB",
-                                "#EF99B4",
-                                "#6FCF97",
-                                "#F2C94C",
-                                "#C6EBFD",
-                                "#FCE2DA",
-                              ][index % 6],
-                          }}
-                        />
-
-                        <span className="text-xs font-semibold text-[#6B7280]">
-                          {category.name}
-                        </span>
-                      </div>
-
-                      <span className="text-xs font-black text-[#374151]">
-                        ₹
-                        {Number(
-                          category.amount
-                        ).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                  )
-                )}
-              </div>
-            </>
+            <EmptyChart />
           )}
-        </motion.section>
 
-        {/* SAVINGS ANALYSIS */}
+        </div>
 
-        <motion.section
-          initial={{
-            opacity: 0,
-            x: 20,
-          }}
-          animate={{
-            opacity: 1,
-            x: 0,
-          }}
-          className="rounded-3xl border border-white/70 bg-white/80 p-5 shadow-lg backdrop-blur-xl sm:p-6"
-        >
-          <div className="mb-6">
-            <h2 className="text-xl font-black text-[#374151]">
-              Savings Analysis
-            </h2>
+        {/* CATEGORY PIE CHART */}
 
-            <p className="mt-1 text-xs text-[#9CA3AF]">
-              Understand how effectively you are saving.
-            </p>
-          </div>
+        <div className="rounded-3xl bg-white p-6 shadow-sm">
 
-          <div className="flex flex-col items-center">
+          <h2 className="text-xl font-extrabold text-gray-800">
+            Category Spending
+          </h2>
 
-            <div className="relative flex h-52 w-52 items-center justify-center">
-              <svg
-                className="h-52 w-52 -rotate-90"
-                viewBox="0 0 120 120"
-              >
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="50"
-                  fill="none"
-                  stroke="#F1F5F9"
-                  strokeWidth="10"
-                />
+          <p className="mt-1 text-sm text-gray-500">
+            Where your money goes this month
+          </p>
 
-                <motion.circle
-                  cx="60"
-                  cy="60"
-                  r="50"
-                  fill="none"
-                  stroke="#6FCF97"
-                  strokeWidth="10"
-                  strokeLinecap="round"
-                  strokeDasharray="314"
-                  initial={{
-                    strokeDashoffset: 314,
-                  }}
-                  animate={{
-                    strokeDashoffset:
-                      314 -
-                      (Math.min(
-                        Number(
-                          savingsPercentage ||
-                            savingsRate ||
-                            0
-                        ),
-                        100
-                      ) /
-                        100) *
-                        314,
-                  }}
-                  transition={{
-                    duration: 1.2,
-                  }}
-                />
-              </svg>
+          {pieData.length > 0 ? (
+            <>
 
-              <div className="absolute text-center">
-                <p className="text-3xl font-black text-[#374151]">
-                  {Math.round(
-                    Number(
-                      savingsPercentage ||
-                        savingsRate ||
-                        0
-                    )
-                  )}
-                  %
-                </p>
+              <ResponsiveContainer width="100%" height={230}>
+                <PieChart>
 
-                <p className="text-xs font-semibold text-[#9CA3AF]">
-                  Savings Rate
-                </p>
-              </div>
-            </div>
+                  <Pie
+                    data={pieData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={55}
+                    outerRadius={85}
+                    paddingAngle={4}
+                  >
+                    {pieData.map((entry, index) => (
+                      <Cell
+                        key={entry.name}
+                        fill={COLORS[index % COLORS.length]}
+                      />
+                    ))}
+                  </Pie>
 
-            <div className="mt-5 grid w-full grid-cols-2 gap-3">
+                  <Tooltip
+                    formatter={(value) => formatCurrency(value)}
+                  />
 
-              <div className="rounded-2xl bg-[#E0FFFA] p-4">
-                <div className="flex items-center gap-2">
-                  <FaArrowUp className="text-[#6FCF97]" />
+                </PieChart>
+              </ResponsiveContainer>
 
-                  <span className="text-xs font-bold text-[#6B7280]">
-                    Saved
-                  </span>
-                </div>
+              <div className="space-y-3">
 
-                <p className="mt-2 text-lg font-black text-[#374151]">
-                  ₹
-                  {Number(
-                    currentSavings || 0
-                  ).toLocaleString("en-IN")}
-                </p>
+                {pieData.map((item, index) => (
+                  <div
+                    key={item.name}
+                    className="flex items-center justify-between text-sm"
+                  >
+
+                    <div className="flex items-center gap-2">
+
+                      <span
+                        className="h-3 w-3 rounded-full"
+                        style={{
+                          backgroundColor:
+                            COLORS[index % COLORS.length],
+                        }}
+                      />
+
+                      <span className="text-gray-600">
+                        {item.name}
+                      </span>
+
+                    </div>
+
+                    <span className="font-bold text-gray-800">
+                      {formatCurrency(item.value)}
+                    </span>
+
+                  </div>
+                ))}
+
               </div>
 
-              <div className="rounded-2xl bg-[#FCE2DA] p-4">
-                <div className="flex items-center gap-2">
-                  <FaArrowDown className="text-[#EF99B4]" />
+            </>
+          ) : (
+            <EmptyChart />
+          )}
 
-                  <span className="text-xs font-bold text-[#6B7280]">
-                    Spent
-                  </span>
-                </div>
+        </div>
 
-                <p className="mt-2 text-lg font-black text-[#374151]">
-                  ₹
-                  {Number(
-                    totalExpenses || 0
-                  ).toLocaleString("en-IN")}
-                </p>
-              </div>
+      </div>
 
-            </div>
-          </div>
-        </motion.section>
+      {/* SAVINGS AND EXPENSE HEALTH */}
 
-      </section>
+      <div className="mb-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
 
-      {/* ==========================================
-          CATEGORY BAR CHART
-      ========================================== */}
+        <div className="rounded-3xl bg-white p-6 shadow-sm">
 
-      {categoryData.length > 0 && (
-        <motion.section
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          className="rounded-3xl border border-white/70 bg-white/80 p-5 shadow-lg backdrop-blur-xl sm:p-6"
-        >
-          <div className="mb-6">
-            <h2 className="text-xl font-black text-[#374151]">
-              Spending by Category
-            </h2>
+          <h2 className="text-xl font-extrabold text-gray-800">
+            Financial Health
+          </h2>
 
-            <p className="mt-1 text-xs text-[#9CA3AF]">
-              Compare your expenses across different categories.
-            </p>
-          </div>
+          <p className="mb-6 mt-1 text-sm text-gray-500">
+            Understand your income utilization
+          </p>
 
-          <div className="h-[330px] w-full">
-            <ResponsiveContainer
-              width="100%"
-              height="100%"
-            >
-              <BarChart
-                data={categoryData}
-                margin={{
-                  top: 10,
-                  right: 10,
-                  left: 0,
-                  bottom: 10,
-                }}
-              >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  stroke="#E5E7EB"
-                />
+          <HealthBar
+            title="Savings Rate"
+            percentage={Math.max(
+              0,
+              Math.min(100, monthlySavingsRate)
+            )}
+            color="#67C9B7"
+          />
 
-                <XAxis
-                  dataKey="name"
-                  tick={{
-                    fontSize: 11,
-                    fill: "#6B7280",
-                  }}
-                  axisLine={false}
-                  tickLine={false}
-                />
+          <HealthBar
+            title="Expense Rate"
+            percentage={Math.max(
+              0,
+              Math.min(100, expenseRate)
+            )}
+            color="#EF99B4"
+          />
 
-                <YAxis
-                  tick={{
-                    fontSize: 11,
-                    fill: "#6B7280",
-                  }}
-                  axisLine={false}
-                  tickLine={false}
-                />
+          <HealthBar
+            title="Spending Score"
+            percentage={Math.max(
+              0,
+              Math.min(100, Number(spendingScore) || 0)
+            )}
+            color="#7AACEB"
+          />
 
-                <Tooltip
-                  formatter={(value) => [
-                    `₹${Number(
-                      value
-                    ).toLocaleString("en-IN")}`,
-                    "Spent",
-                  ]}
-                  contentStyle={{
-                    borderRadius: "16px",
-                    border: "none",
-                    boxShadow:
-                      "0 10px 30px rgba(0,0,0,0.08)",
-                  }}
-                />
+        </div>
 
-                <Bar
-                  dataKey="amount"
-                  fill="#7AACEB"
-                  radius={[
-                    10,
-                    10,
-                    0,
-                    0,
-                  ]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </motion.section>
-      )}
+        {/* HIGHEST SPENDING CATEGORY */}
 
-      {/* ==========================================
-          FINANCIAL HEALTH
-      ========================================== */}
+        <div className="rounded-3xl bg-gradient-to-br from-[#FCE2DA] to-[#F9E2EE] p-7 shadow-sm">
 
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-
-        <motion.section
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          className="rounded-3xl border border-white/70 bg-white/80 p-6 shadow-lg backdrop-blur-xl"
-        >
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FCE2DA] text-[#EF99B4]">
-              <FaChartPie />
-            </div>
+          <div className="mb-4 flex items-center justify-between">
 
             <div>
-              <h2 className="font-black text-[#374151]">
-                Financial Health
+
+              <p className="text-sm font-bold text-gray-600">
+                Highest Spending Category
+              </p>
+
+              <h2 className="mt-2 text-2xl font-extrabold text-gray-800">
+                {highestCategory}
               </h2>
 
-              <p className="text-xs text-[#9CA3AF]">
-                Your current money balance
-              </p>
             </div>
-          </div>
 
-          <div className="mt-6 space-y-5">
-
-            <HealthBar
-              label="Income Used"
-              value={expenseRate}
-              text={`${Math.round(
-                expenseRate
-              )}%`}
-            />
-
-            <HealthBar
-              label="Savings Rate"
-              value={savingsRate}
-              text={`${Math.round(
-                savingsRate
-              )}%`}
-            />
-
-            <HealthBar
-              label="Spending Score"
-              value={Number(
-                spendingScore || 0
-              )}
-              text={`${Number(
-                spendingScore || 0
-              )}/100`}
-            />
-
-          </div>
-        </motion.section>
-
-        {/* TOP CATEGORY */}
-
-        <motion.section
-          initial={{
-            opacity: 0,
-            y: 20,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          transition={{
-            delay: 0.1,
-          }}
-          className="rounded-3xl border border-white/70 bg-gradient-to-br from-[#FCE2DA] to-[#E0FFFA] p-6 shadow-lg"
-        >
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/70 text-[#EF99B4]">
+            <div className="rounded-2xl bg-white/70 p-4 text-3xl text-[#EF99B4]">
               <FaTrophy />
             </div>
 
-            <div>
-              <h2 className="font-black text-[#374151]">
-                Highest Spending Category
-              </h2>
-
-              <p className="text-xs text-[#9CA3AF]">
-                Where most of your money goes
-              </p>
-            </div>
           </div>
 
-          <div className="mt-8">
+          <p className="text-sm leading-6 text-gray-600">
+            This is the category where you spent the most
+            money during the current month.
+          </p>
 
-            <p className="text-3xl font-black text-[#374151]">
-              {highestSpendingCategory?.category ||
-                "No data"}
+          <div className="mt-5 rounded-2xl bg-white/70 p-4">
+
+            <p className="text-xs font-semibold text-gray-500">
+              Total spending in this category
             </p>
 
-            <p className="mt-2 text-lg font-bold text-[#EF99B4]">
-              ₹
-              {Number(
-                highestSpendingCategory?.amount ||
-                  0
-              ).toLocaleString("en-IN")}
-            </p>
-
-            <p className="mt-4 text-sm leading-6 text-[#6B7280]">
-              This is currently your highest spending
-              category. Reviewing this category regularly
-              can help you identify areas where you may
-              be able to save.
+            <p className="mt-1 text-2xl font-extrabold text-gray-800">
+              {formatCurrency(highestCategoryAmount)}
             </p>
 
           </div>
-        </motion.section>
 
-      </section>
+        </div>
 
-      {/* ==========================================
-          SMART INSIGHT
-      ========================================== */}
+      </div>
 
-      <motion.section
-        initial={{
-          opacity: 0,
-          y: 15,
-        }}
-        animate={{
-          opacity: 1,
-          y: 0,
-        }}
-        className="rounded-3xl border border-white/70 bg-gradient-to-r from-[#E0FFFA] to-[#C6EBFD] p-6 shadow-lg"
+      {/* CATEGORY BAR CHART */}
+
+      <div className="mb-8 rounded-3xl bg-white p-6 shadow-sm">
+
+        <h2 className="text-xl font-extrabold text-gray-800">
+          Category-wise Analysis
+        </h2>
+
+        <p className="mb-6 mt-1 text-sm text-gray-500">
+          Compare your spending across different categories
+        </p>
+
+        {categoryData.length > 0 ? (
+          <ResponsiveContainer width="100%" height={320}>
+            <BarChart
+              data={categoryData}
+              margin={{
+                top: 10,
+                right: 15,
+                left: 10,
+                bottom: 10,
+              }}
+            >
+
+              <CartesianGrid
+                strokeDasharray="3 3"
+                vertical={false}
+                stroke="#E8EEF5"
+              />
+
+              <XAxis
+                dataKey="name"
+                tick={{ fontSize: 12 }}
+                interval={0}
+              />
+
+              <YAxis />
+
+              <Tooltip
+                formatter={(value) => formatCurrency(value)}
+              />
+
+              <Bar
+                dataKey="value"
+                fill="#7AACEB"
+                radius={[8, 8, 0, 0]}
+                barSize={38}
+              />
+
+            </BarChart>
+          </ResponsiveContainer>
+        ) : (
+          <EmptyChart />
+        )}
+
+      </div>
+
+      {/* SMART INSIGHT */}
+
+      <motion.div
+        initial={{ opacity: 0, y: 15 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="rounded-3xl bg-gradient-to-r from-[#E0FFFA] to-[#C6EBFD] p-7 shadow-sm"
       >
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
 
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/80 text-xl text-[#7AACEB] shadow-sm">
+        <div className="flex items-start gap-4">
+
+          <div className="rounded-2xl bg-white/80 p-4 text-2xl text-[#5B8FC9]">
             <FaLightbulb />
           </div>
 
           <div>
-            <h3 className="font-black text-[#374151]">
-              Smart Financial Insight
-            </h3>
 
-            <p className="mt-1 text-sm leading-6 text-[#6B7280]">
+            <h2 className="text-xl font-extrabold text-gray-800">
+              Smart Financial Insight
+            </h2>
+
+            <p className="mt-2 text-sm leading-7 text-gray-600">
               {reportInsight}
             </p>
+
           </div>
 
         </div>
-      </motion.section>
+
+      </motion.div>
 
     </div>
   );
 };
 
-
-/* ==========================================
-   REPORT CARD
-========================================== */
-
+// SUMMARY CARD COMPONENT
 const ReportCard = ({
   title,
   value,
   icon,
-  iconClass,
+  color,
+  description,
 }) => {
   return (
     <motion.div
-      whileHover={{
-        y: -4,
-      }}
-      className="rounded-3xl border border-white/70 bg-white/75 p-5 shadow-lg backdrop-blur-xl"
+      whileHover={{ y: -5 }}
+      className="rounded-3xl bg-white p-6 shadow-sm transition"
     >
+
       <div className="flex items-center justify-between">
 
         <div>
-          <p className="text-xs font-semibold text-[#9CA3AF]">
+
+          <p className="text-sm font-semibold text-gray-500">
             {title}
           </p>
 
-          <h2 className="mt-2 text-2xl font-black text-[#374151]">
+          <h3 className="mt-2 text-2xl font-extrabold text-gray-800">
             {value}
-          </h2>
+          </h3>
+
         </div>
 
         <div
-          className={`flex h-12 w-12 items-center justify-center rounded-2xl ${iconClass}`}
+          className={`${color} rounded-2xl p-4 text-2xl text-gray-700`}
         >
           {icon}
         </div>
 
       </div>
+
+      <p className="mt-4 text-xs text-gray-400">
+        {description}
+      </p>
+
     </motion.div>
   );
 };
 
-
-/* ==========================================
-   HEALTH BAR
-========================================== */
-
-const HealthBar = ({
-  label,
-  value,
-  text,
-}) => {
-  const safeValue = Math.min(
-    Math.max(Number(value || 0), 0),
-    100
-  );
-
+// FINANCIAL HEALTH BAR COMPONENT
+const HealthBar = ({ title, percentage, color }) => {
   return (
-    <div>
+    <div className="mb-6">
+
       <div className="mb-2 flex items-center justify-between">
-        <span className="text-xs font-bold text-[#6B7280]">
-          {label}
+
+        <span className="text-sm font-semibold text-gray-600">
+          {title}
         </span>
 
-        <span className="text-xs font-black text-[#374151]">
-          {text}
+        <span className="text-sm font-bold text-gray-800">
+          {percentage.toFixed(1)}%
         </span>
+
       </div>
 
-      <div className="h-3 overflow-hidden rounded-full bg-[#F1F5F9]">
+      <div className="h-3 overflow-hidden rounded-full bg-gray-100">
+
         <motion.div
-          initial={{
-            width: 0,
-          }}
-          animate={{
-            width: `${safeValue}%`,
-          }}
-          transition={{
-            duration: 0.8,
-          }}
-          className="h-full rounded-full bg-gradient-to-r from-[#7AACEB] to-[#EF99B4]"
+          initial={{ width: 0 }}
+          animate={{ width: `${percentage}%` }}
+          transition={{ duration: 1 }}
+          className="h-full rounded-full"
+          style={{ backgroundColor: color }}
         />
+
       </div>
+
     </div>
   );
 };
 
-
-/* ==========================================
-   EMPTY CHART
-========================================== */
-
-const EmptyChart = ({
-  message,
-}) => {
+// EMPTY CHART COMPONENT
+const EmptyChart = () => {
   return (
-    <div className="flex h-[270px] items-center justify-center text-center">
-      <div>
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F8FAFC] text-xl text-[#7AACEB]">
-          <FaChartLine />
-        </div>
+    <div className="flex h-[250px] flex-col items-center justify-center text-center">
 
-        <p className="mt-4 text-sm font-semibold text-[#6B7280]">
-          {message}
-        </p>
+      <div className="mb-3 rounded-full bg-[#F0F7FF] p-5 text-3xl text-[#7AACEB]">
+        <FaChartPie />
       </div>
+
+      <h3 className="font-bold text-gray-700">
+        No data available
+      </h3>
+
+      <p className="mt-1 text-sm text-gray-400">
+        Add some expenses to see your report.
+      </p>
+
     </div>
   );
 };

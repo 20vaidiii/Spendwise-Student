@@ -1,5 +1,13 @@
-import React, { useEffect, useMemo, useState } from "react";
+
+import React, {
+  useEffect,
+  useMemo,
+  useState,
+  useCallback,
+} from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useNavigate } from "react-router-dom";
+
 import {
   FaSearch,
   FaFilter,
@@ -9,7 +17,6 @@ import {
   FaUserPlus,
   FaWallet,
   FaMoneyBillWave,
-  FaChartLine,
   FaBullseye,
   FaTrophy,
   FaFire,
@@ -18,73 +25,95 @@ import {
   FaHistory,
   FaClock,
   FaUserGraduate,
+  FaArrowRight,
 } from "react-icons/fa";
 
-const ACTIVITY_LOG_KEY = "spendwise_activity_logs";
+const API_URL = "/api";
 
 const ActivityLogs = () => {
+  const navigate = useNavigate();
+
   const [activities, setActivities] = useState([]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
+  const [clearing, setClearing] = useState(false);
+  const [error, setError] = useState("");
 
-  /* =========================================
-      LOAD ACTIVITY LOGS
-  ========================================= */
+  // ==========================================
+  // LOAD ACTIVITY LOGS FROM MONGODB
+  // ==========================================
 
-  const loadActivities = () => {
-    setLoading(true);
-
+  const loadActivities = useCallback(async () => {
     try {
-      const savedLogs = JSON.parse(
-        localStorage.getItem(ACTIVITY_LOG_KEY) || "[]"
+      setLoading(true);
+      setError("");
+
+      const token = sessionStorage.getItem(
+        "spendwise_admin_token"
       );
 
-      const sortedLogs = Array.isArray(savedLogs)
-        ? savedLogs.sort(
-            (a, b) =>
-              new Date(b.timestamp) -
-              new Date(a.timestamp)
-          )
+      if (!token) {
+        throw new Error(
+          "Admin session not found. Please login again."
+        );
+      }
+
+      const response = await fetch(
+        `${API_URL}/admin/activity-logs`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Failed to load activity logs"
+        );
+      }
+
+      const logs = Array.isArray(data.activities)
+        ? data.activities
         : [];
 
-      setActivities(sortedLogs);
-    } catch (error) {
-      console.error(
-        "Failed to load activity logs:",
-        error
+      const sortedLogs = [...logs].sort(
+        (a, b) =>
+          new Date(b.createdAt || b.timestamp || 0) -
+          new Date(a.createdAt || a.timestamp || 0)
       );
 
+      setActivities(sortedLogs);
+    } catch (err) {
+      console.error("Activity logs error:", err);
+      setError(
+        err.message || "Unable to load activity logs"
+      );
       setActivities([]);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  /* =========================================
-      INITIAL LOAD
-  ========================================= */
+  // ==========================================
+  // INITIAL LOAD
+  // ==========================================
 
   useEffect(() => {
     loadActivities();
-  }, []);
+  }, [loadActivities]);
 
-  /* =========================================
-      LIVE ACTIVITY UPDATE
-  ========================================= */
+  // ==========================================
+  // LIVE ACTIVITY UPDATE
+  // ==========================================
 
   useEffect(() => {
     const handleActivityUpdate = () => {
       loadActivities();
-    };
-
-    const handleStorage = (event) => {
-      if (
-        event.key === ACTIVITY_LOG_KEY ||
-        event.key === null
-      ) {
-        loadActivities();
-      }
     };
 
     window.addEventListener(
@@ -92,27 +121,57 @@ const ActivityLogs = () => {
       handleActivityUpdate
     );
 
-    window.addEventListener(
-      "storage",
-      handleStorage
-    );
-
     return () => {
       window.removeEventListener(
         "spendwise-activity-updated",
         handleActivityUpdate
       );
-
-      window.removeEventListener(
-        "storage",
-        handleStorage
-      );
     };
-  }, []);
+  }, [loadActivities]);
 
-  /* =========================================
-      ACTIVITY ICON
-  ========================================= */
+  // ==========================================
+  // OPEN FULL ACTIVITY DETAILS
+  // ==========================================
+
+  const openActivityDetails = (activity) => {
+    const recordId = String(
+      activity?._id || activity?.id || ""
+    );
+
+    // MongoDB ObjectId validation
+    if (!/^[a-fA-F0-9]{24}$/.test(recordId)) {
+      setError(
+        "This activity does not have a valid MongoDB ID. Please refresh the activity logs."
+      );
+      return;
+    }
+
+    const notification = {
+      id: `activity-${recordId}`,
+      recordId,
+      type: "activity",
+      title: activity.title || "Activity",
+      message: activity.message || "",
+      timestamp:
+        activity.createdAt || activity.timestamp || null,
+      action:
+        activity.extra?.action || activity.action || "",
+      original: activity,
+    };
+
+    navigate(
+      `/admin/notifications/${encodeURIComponent(recordId)}`,
+      {
+        state: {
+          notification,
+        },
+      }
+    );
+  };
+
+  // ==========================================
+  // ACTIVITY ICON
+  // ==========================================
 
   const getActivityIcon = (activity) => {
     const action =
@@ -120,28 +179,18 @@ const ActivityLogs = () => {
       activity?.action ||
       "";
 
+    const title = activity?.title?.toLowerCase() || "";
     const type = activity?.type || "";
 
-    if (
-      action === "login" ||
-      activity?.title?.toLowerCase().includes("logged in")
-    ) {
+    if (action === "login" || title.includes("logged in")) {
       return <FaSignInAlt />;
     }
 
-    if (
-      action === "logout" ||
-      activity?.title?.toLowerCase().includes("logged out")
-    ) {
+    if (action === "logout" || title.includes("logged out")) {
       return <FaSignOutAlt />;
     }
 
-    if (
-      action === "register" ||
-      activity?.title
-        ?.toLowerCase()
-        .includes("registered")
-    ) {
+    if (action === "register" || title.includes("registered")) {
       return <FaUserPlus />;
     }
 
@@ -153,44 +202,28 @@ const ActivityLogs = () => {
       return <FaWallet />;
     }
 
-    if (type === "budget") {
-      return <FaChartLine />;
-    }
-
     if (type === "goal") {
       return <FaBullseye />;
     }
 
     if (type === "achievement") {
-      if (
-        activity?.title
-          ?.toLowerCase()
-          .includes("streak")
-      ) {
-        return <FaFire />;
-      }
-
-      return <FaTrophy />;
+      return title.includes("streak")
+        ? <FaFire />
+        : <FaTrophy />;
     }
 
     if (type === "other") {
-      return <FaCog />;
-    }
-
-    if (
-      activity?.title
-        ?.toLowerCase()
-        .includes("deleted")
-    ) {
-      return <FaTrash />;
+      return title.includes("deleted")
+        ? <FaTrash />
+        : <FaCog />;
     }
 
     return <FaHistory />;
   };
 
-  /* =========================================
-      ACTIVITY ICON BACKGROUND
-  ========================================= */
+  // ==========================================
+  // ICON BACKGROUND
+  // ==========================================
 
   const getIconStyle = (activity) => {
     const type = activity?.type;
@@ -207,10 +240,6 @@ const ActivityLogs = () => {
       return "bg-emerald-100 text-emerald-600";
     }
 
-    if (type === "budget") {
-      return "bg-purple-100 text-purple-600";
-    }
-
     if (type === "goal") {
       return "bg-pink-100 text-pink-600";
     }
@@ -222,19 +251,16 @@ const ActivityLogs = () => {
     return "bg-gray-100 text-gray-600";
   };
 
-  /* =========================================
-      FILTERED ACTIVITIES
-  ========================================= */
+  // ==========================================
+  // FILTERED ACTIVITIES
+  // ==========================================
 
   const filteredActivities = useMemo(() => {
-    const searchText = search
-      .trim()
-      .toLowerCase();
+    const searchText = search.trim().toLowerCase();
 
     return activities.filter((activity) => {
       const matchesFilter =
-        filter === "all" ||
-        activity.type === filter;
+        filter === "all" || activity.type === filter;
 
       const searchableText = [
         activity.title,
@@ -249,19 +275,18 @@ const ActivityLogs = () => {
         .toLowerCase();
 
       const matchesSearch =
-        !searchText ||
-        searchableText.includes(searchText);
+        !searchText || searchableText.includes(searchText);
 
       return matchesFilter && matchesSearch;
     });
   }, [activities, search, filter]);
 
-  /* =========================================
-      STATS
-  ========================================= */
+  // ==========================================
+  // STATISTICS
+  // ==========================================
 
-  const stats = useMemo(() => {
-    return {
+  const stats = useMemo(
+    () => ({
       total: activities.length,
 
       auth: activities.filter(
@@ -275,12 +300,13 @@ const ActivityLogs = () => {
       achievements: activities.filter(
         (item) => item.type === "achievement"
       ).length,
-    };
-  }, [activities]);
+    }),
+    [activities]
+  );
 
-  /* =========================================
-      FORMAT DATE
-  ========================================= */
+  // ==========================================
+  // FORMAT DATE
+  // ==========================================
 
   const formatDate = (timestamp) => {
     if (!timestamp) return "Unknown date";
@@ -300,16 +326,15 @@ const ActivityLogs = () => {
     });
   };
 
-  /* =========================================
-      TYPE LABEL
-  ========================================= */
+  // ==========================================
+  // TYPE LABEL
+  // ==========================================
 
   const getTypeLabel = (type) => {
     const labels = {
       auth: "Authentication",
       expense: "Expense",
       income: "Income",
-      budget: "Budget",
       goal: "Goal",
       achievement: "Achievement",
       other: "Other",
@@ -318,90 +343,125 @@ const ActivityLogs = () => {
     return labels[type] || "Activity";
   };
 
-  /* =========================================
-      CLEAR LOGS
-  ========================================= */
+  // ==========================================
+  // CLEAR ALL ACTIVITY LOGS
+  // ==========================================
 
-  const clearLogs = () => {
+  const clearLogs = async () => {
     const confirmed = window.confirm(
-      "Are you sure you want to clear all activity logs?"
+      "Are you sure you want to permanently delete all activity logs?"
     );
 
     if (!confirmed) return;
 
-    localStorage.removeItem(
-      ACTIVITY_LOG_KEY
-    );
+    try {
+      setClearing(true);
+      setError("");
 
-    window.dispatchEvent(
-      new CustomEvent(
-        "spendwise-activity-updated"
-      )
-    );
+      const token = sessionStorage.getItem(
+        "spendwise_admin_token"
+      );
 
-    setActivities([]);
+      if (!token) {
+        throw new Error(
+          "Admin session not found. Please login again."
+        );
+      }
+
+      const response = await fetch(
+        `${API_URL}/admin/activity-logs`,
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Failed to clear activity logs"
+        );
+      }
+
+      setActivities([]);
+
+      window.dispatchEvent(
+        new CustomEvent("spendwise-activity-updated")
+      );
+    } catch (err) {
+      console.error("Clear activity logs error:", err);
+
+      setError(
+        err.message || "Failed to clear activity logs"
+      );
+    } finally {
+      setClearing(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      {/* =====================================
-          HEADER
-      ===================================== */}
+
+      {/* HEADER */}
 
       <motion.div
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
         className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"
       >
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#7AACEB] to-[#C6EBFD] text-white shadow-lg">
-              <FaHistory className="text-xl" />
-            </div>
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#7AACEB] to-[#C6EBFD] text-white shadow-lg">
+            <FaHistory className="text-xl" />
+          </div>
 
-            <div>
-              <h1 className="text-2xl font-bold text-gray-800 sm:text-3xl">
-                Activity Logs
-              </h1>
+          <div>
+            <h1 className="text-2xl font-bold text-gray-800 sm:text-3xl">
+              Activity Logs
+            </h1>
 
-              <p className="mt-1 text-sm text-gray-500">
-                Monitor student activity across
-                SpendWise.
-              </p>
-            </div>
+            <p className="mt-1 text-sm text-gray-500">
+              Monitor student activity across SpendWise.
+            </p>
           </div>
         </div>
 
         <div className="flex gap-2">
           <button
             onClick={loadActivities}
-            className="flex items-center gap-2 rounded-xl border border-[#C6EBFD] bg-white px-4 py-3 text-sm font-semibold text-gray-700 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+            disabled={loading}
+            className="flex items-center gap-2 rounded-xl border border-[#C6EBFD] bg-white px-4 py-3 text-sm font-semibold text-gray-700 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md disabled:opacity-60"
           >
             <FaSyncAlt
-              className={
-                loading ? "animate-spin" : ""
-              }
+              className={loading ? "animate-spin" : ""}
             />
-
             Refresh
           </button>
 
           {activities.length > 0 && (
             <button
               onClick={clearLogs}
-              className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-600 transition hover:bg-red-100"
+              disabled={clearing}
+              className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-600 transition hover:bg-red-100 disabled:opacity-60"
             >
               <FaTrash />
-
-              Clear
+              {clearing ? "Clearing..." : "Clear"}
             </button>
           )}
         </div>
       </motion.div>
 
-      {/* =====================================
-          STATS
-      ===================================== */}
+      {/* ERROR */}
+
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600">
+          {error}
+        </div>
+      )}
+
+      {/* STATISTICS */}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
@@ -433,9 +493,7 @@ const ActivityLogs = () => {
         />
       </div>
 
-      {/* =====================================
-          SEARCH + FILTER
-      ===================================== */}
+      {/* SEARCH AND FILTER */}
 
       <motion.div
         initial={{ opacity: 0, y: 15 }}
@@ -443,7 +501,6 @@ const ActivityLogs = () => {
         className="rounded-3xl border border-[#E5EEF8] bg-white p-4 shadow-sm sm:p-5"
       >
         <div className="flex flex-col gap-4 lg:flex-row">
-          {/* SEARCH */}
 
           <div className="relative flex-1">
             <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -451,192 +508,161 @@ const ActivityLogs = () => {
             <input
               type="text"
               value={search}
-              onChange={(e) =>
-                setSearch(e.target.value)
-              }
+              onChange={(e) => setSearch(e.target.value)}
               placeholder="Search student, email, activity..."
               className="w-full rounded-2xl border border-gray-200 bg-gray-50 py-3 pl-11 pr-4 text-sm outline-none transition focus:border-[#7AACEB] focus:bg-white focus:ring-2 focus:ring-[#C6EBFD]"
             />
           </div>
-
-          {/* FILTER */}
 
           <div className="relative lg:w-64">
             <FaFilter className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
 
             <select
               value={filter}
-              onChange={(e) =>
-                setFilter(e.target.value)
-              }
+              onChange={(e) => setFilter(e.target.value)}
               className="w-full appearance-none rounded-2xl border border-gray-200 bg-gray-50 py-3 pl-11 pr-4 text-sm font-medium text-gray-700 outline-none transition focus:border-[#7AACEB] focus:bg-white focus:ring-2 focus:ring-[#C6EBFD]"
             >
-              <option value="all">
-                All Activities
-              </option>
-
-              <option value="auth">
-                Authentication
-              </option>
-
-              <option value="income">
-                Income
-              </option>
-
-              <option value="expense">
-                Expenses
-              </option>
-
-              <option value="budget">
-                Budget
-              </option>
-
-              <option value="goal">
-                Goals
-              </option>
-
-              <option value="achievement">
-                Achievements
-              </option>
-
-              <option value="other">
-                Other
-              </option>
+              <option value="all">All Activities</option>
+              <option value="auth">Authentication</option>
+              <option value="income">Income</option>
+              <option value="expense">Expenses</option>
+              <option value="goal">Goals</option>
+              <option value="achievement">Achievements</option>
+              <option value="other">Other</option>
             </select>
           </div>
         </div>
       </motion.div>
 
-      {/* =====================================
-          ACTIVITY LIST
-      ===================================== */}
+      {/* ACTIVITY LIST */}
 
       <div className="rounded-3xl border border-[#E5EEF8] bg-white shadow-sm">
         <div className="border-b border-gray-100 px-5 py-4 sm:px-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-bold text-gray-800">
-                Recent Activity
-              </h2>
+          <h2 className="font-bold text-gray-800">
+            Recent Activity
+          </h2>
 
-              <p className="mt-1 text-xs text-gray-400">
-                Showing{" "}
-                {filteredActivities.length} of{" "}
-                {activities.length} activities
-              </p>
-            </div>
-          </div>
+          <p className="mt-1 text-xs text-gray-400">
+            Showing {filteredActivities.length} of{" "}
+            {activities.length} activities
+          </p>
         </div>
 
         {loading ? (
           <LoadingState />
         ) : filteredActivities.length === 0 ? (
-          <EmptyState
-            search={search}
-            filter={filter}
-          />
+          <EmptyState search={search} filter={filter} />
         ) : (
           <div className="divide-y divide-gray-100">
             <AnimatePresence>
-              {filteredActivities.map(
-                (activity, index) => (
-                  <motion.div
-                    key={
-                      activity.id ||
-                      `${activity.timestamp}-${index}`
+              {filteredActivities.map((activity, index) => (
+                <motion.div
+                  key={
+                    activity._id ||
+                    activity.id ||
+                    `${activity.timestamp}-${index}`
+                  }
+                  initial={{ opacity: 0, x: -15 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 15 }}
+                  transition={{
+                    delay: Math.min(index * 0.025, 0.3),
+                  }}
+                  onClick={() => openActivityDetails(activity)}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "Enter" ||
+                      e.key === " "
+                    ) {
+                      e.preventDefault();
+                      openActivityDetails(activity);
                     }
-                    initial={{
-                      opacity: 0,
-                      x: -15,
-                    }}
-                    animate={{
-                      opacity: 1,
-                      x: 0,
-                    }}
-                    transition={{
-                      delay:
-                        Math.min(
-                          index * 0.025,
-                          0.3
-                        ),
-                    }}
-                    className="p-5 transition hover:bg-[#FBFDFF] sm:px-6"
-                  >
-                    <div className="flex items-start gap-4">
-                      {/* ICON */}
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`View full details for ${activity.title || "activity"}`}
+                  className="cursor-pointer p-5 transition hover:bg-[#F5F9FF] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#7AACEB] sm:px-6"
+                >
+                  <div className="flex items-start gap-4">
 
-                      <div
-                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${getIconStyle(
-                          activity
-                        )}`}
-                      >
-                        {getActivityIcon(
-                          activity
+                    {/* ICON */}
+
+                    <div
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${getIconStyle(
+                        activity
+                      )}`}
+                    >
+                      {getActivityIcon(activity)}
+                    </div>
+
+                    {/* ACTIVITY DETAILS */}
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-semibold text-gray-800">
+                              {activity.title || "Activity"}
+                            </h3>
+
+                            <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-500">
+                              {getTypeLabel(activity.type)}
+                            </span>
+                          </div>
+
+                          <p className="mt-1 text-sm text-gray-500">
+                            {activity.message ||
+                              "No description available."}
+                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5 text-xs text-gray-400">
+                          <FaClock />
+                          {formatDate(
+                            activity.timestamp ||
+                            activity.createdAt
+                          )}
+                        </div>
+                      </div>
+
+                      {/* STUDENT INFORMATION */}
+
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
+                        {activity.studentName && (
+                          <div className="flex items-center gap-1.5 rounded-lg bg-[#F8FBFF] px-2.5 py-1.5 text-xs font-medium text-gray-600">
+                            <FaUserGraduate className="text-[#7AACEB]" />
+                            {activity.studentName}
+                          </div>
+                        )}
+
+                        {activity.email && (
+                          <span className="text-xs text-gray-400">
+                            {activity.email}
+                          </span>
+                        )}
+
+                        {activity.studentId && (
+                          <span className="text-xs text-gray-300">
+                            ID:{" "}
+                            {typeof activity.studentId === "object"
+                              ? activity.studentId._id ||
+                                activity.studentId.id ||
+                                ""
+                              : activity.studentId}
+                          </span>
                         )}
                       </div>
 
-                      {/* CONTENT */}
+                      {/* VIEW DETAILS */}
 
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="font-semibold text-gray-800">
-                                {activity.title ||
-                                  "Activity"}
-                              </h3>
-
-                              <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-500">
-                                {getTypeLabel(
-                                  activity.type
-                                )}
-                              </span>
-                            </div>
-
-                            <p className="mt-1 text-sm text-gray-500">
-                              {activity.message ||
-                                "No description available."}
-                            </p>
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-1.5 text-xs text-gray-400">
-                            <FaClock />
-
-                            {formatDate(
-                              activity.timestamp
-                            )}
-                          </div>
-                        </div>
-
-                        {/* STUDENT INFO */}
-
-                        <div className="mt-3 flex flex-wrap items-center gap-3">
-                          {activity.studentName && (
-                            <div className="flex items-center gap-1.5 rounded-lg bg-[#F8FBFF] px-2.5 py-1.5 text-xs font-medium text-gray-600">
-                              <FaUserGraduate className="text-[#7AACEB]" />
-
-                              {activity.studentName}
-                            </div>
-                          )}
-
-                          {activity.email && (
-                            <span className="text-xs text-gray-400">
-                              {activity.email}
-                            </span>
-                          )}
-
-                          {activity.studentId && (
-                            <span className="text-xs text-gray-300">
-                              ID:{" "}
-                              {activity.studentId}
-                            </span>
-                          )}
-                        </div>
+                      <div className="mt-3 flex items-center gap-2 text-xs font-semibold text-[#6396D8]">
+                        View full activity details
+                        <FaArrowRight className="transition-transform group-hover:translate-x-1" />
                       </div>
                     </div>
-                  </motion.div>
-                )
-              )}
+                  </div>
+                </motion.div>
+              ))}
             </AnimatePresence>
           </div>
         )}
@@ -645,75 +671,57 @@ const ActivityLogs = () => {
   );
 };
 
-/* =========================================
-    STAT CARD
-========================================= */
+// ==========================================
+// STAT CARD
+// ==========================================
 
-const StatCard = ({
-  icon,
-  label,
-  value,
-  iconClass,
-}) => {
-  return (
-    <motion.div
-      whileHover={{ y: -3 }}
-      className="rounded-2xl border border-[#E5EEF8] bg-white p-4 shadow-sm sm:p-5"
+const StatCard = ({ icon, label, value, iconClass }) => (
+  <motion.div
+    whileHover={{ y: -3 }}
+    className="rounded-2xl border border-[#E5EEF8] bg-white p-4 shadow-sm sm:p-5"
+  >
+    <div
+      className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl ${iconClass}`}
     >
-      <div
-        className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl ${iconClass}`}
-      >
-        {icon}
-      </div>
-
-      <p className="text-xs font-medium text-gray-400 sm:text-sm">
-        {label}
-      </p>
-
-      <p className="mt-1 text-2xl font-bold text-gray-800">
-        {value}
-      </p>
-    </motion.div>
-  );
-};
-
-/* =========================================
-    LOADING STATE
-========================================= */
-
-const LoadingState = () => {
-  return (
-    <div className="space-y-4 p-6">
-      {[1, 2, 3, 4].map((item) => (
-        <div
-          key={item}
-          className="flex animate-pulse gap-4"
-        >
-          <div className="h-11 w-11 rounded-2xl bg-gray-100" />
-
-          <div className="flex-1 space-y-2">
-            <div className="h-4 w-1/3 rounded bg-gray-100" />
-
-            <div className="h-3 w-2/3 rounded bg-gray-100" />
-
-            <div className="h-3 w-1/4 rounded bg-gray-100" />
-          </div>
-        </div>
-      ))}
+      {icon}
     </div>
-  );
-};
 
-/* =========================================
-    EMPTY STATE
-========================================= */
+    <p className="text-xs font-medium text-gray-400 sm:text-sm">
+      {label}
+    </p>
 
-const EmptyState = ({
-  search,
-  filter,
-}) => {
-  const isFiltered =
-    search || filter !== "all";
+    <p className="mt-1 text-2xl font-bold text-gray-800">
+      {value}
+    </p>
+  </motion.div>
+);
+
+// ==========================================
+// LOADING STATE
+// ==========================================
+
+const LoadingState = () => (
+  <div className="space-y-4 p-6">
+    {[1, 2, 3, 4].map((item) => (
+      <div key={item} className="flex animate-pulse gap-4">
+        <div className="h-11 w-11 rounded-2xl bg-gray-100" />
+
+        <div className="flex-1 space-y-2">
+          <div className="h-4 w-1/3 rounded bg-gray-100" />
+          <div className="h-3 w-2/3 rounded bg-gray-100" />
+          <div className="h-3 w-1/4 rounded bg-gray-100" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+// ==========================================
+// EMPTY STATE
+// ==========================================
+
+const EmptyState = ({ search, filter }) => {
+  const isFiltered = search || filter !== "all";
 
   return (
     <div className="flex flex-col items-center justify-center px-6 py-16 text-center">

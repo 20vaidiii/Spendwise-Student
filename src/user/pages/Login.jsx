@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -12,12 +13,19 @@ import {
 } from "react-icons/fa";
 
 import { useAuth } from "../../context/AuthContext";
+import { useAdminAuth } from "../../admin/context/AdminAuthContext";
+import GoogleLoginButton from "../components/GoogleLoginButton";
+
+const ADMIN_EMAIL = "admin@spendwise.com";
 
 const Login = () => {
   const navigate = useNavigate();
+
   const { login } = useAuth();
+  const { loginAdmin } = useAdminAuth();
 
   const [showPassword, setShowPassword] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
   const [formData, setFormData] = useState({
     email: "",
@@ -27,9 +35,6 @@ const Login = () => {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // =================================
-  // HANDLE INPUT CHANGES
-  // =================================
   const handleChange = (e) => {
     const { name, value } = e.target;
 
@@ -38,90 +43,86 @@ const Login = () => {
       [name]: value,
     }));
 
-    if (error) {
-      setError("");
-    }
-
-    if (success) {
-      setSuccess("");
-    }
+    if (error) setError("");
+    if (success) setSuccess("");
   };
 
-  // =================================
-  // HANDLE LOGIN
-  // =================================
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (isLoading) return;
 
     setError("");
     setSuccess("");
 
-    // IMPORTANT:
-    // Read the actual values from the form.
-    // This fixes mobile browser autofill issues.
-    const submittedData = new FormData(e.currentTarget);
+    const email = formData.email.trim().toLowerCase();
+    const password = formData.password;
 
-    const email =
-      String(submittedData.get("email") || "")
-        .trim()
-        .toLowerCase();
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-    const password =
-      String(submittedData.get("password") || "");
-
-    // =================================
-    // EMPTY FIELD VALIDATION
-    // =================================
-    if (!email || !password) {
-      setError("Please enter your email and password.");
+    if (!email) {
+      setError("Please enter your email address.");
       return;
     }
-
-    // =================================
-    // EMAIL VALIDATION
-    // =================================
-    const emailPattern =
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (!emailPattern.test(email)) {
       setError("Please enter a valid email address.");
       return;
     }
 
-    // =================================
-    // LOGIN USING AUTH CONTEXT
-    // =================================
-    const result = login(email, password);
-
-    if (!result.success) {
-      setError(result.message);
+    if (!password) {
+      setError("Please enter your password.");
       return;
     }
 
-    // =================================
-    // LOGIN SUCCESS
-    // =================================
-    setSuccess("Login successful! Welcome back.");
+    try {
+      setIsLoading(true);
 
-    // Keep email but clear password
-    setFormData((previousData) => ({
-      ...previousData,
-      email,
-      password: "",
-    }));
+      // ADMIN LOGIN
+      if (email === ADMIN_EMAIL.toLowerCase()) {
+        const result = await loginAdmin(email, password);
 
-    // Redirect to dashboard
-    setTimeout(() => {
-      navigate("/dashboard");
-    }, 800);
+        if (!result.success) {
+          setError(
+            result.message || "Admin login failed. Please try again."
+          );
+          return;
+        }
+
+        setSuccess("Admin login successful!");
+
+        navigate("/admin/dashboard", { replace: true });
+        return;
+      }
+
+      // STUDENT LOGIN
+      const result = await login(email, password);
+
+      if (!result.success) {
+        setError(result.message || "Login failed. Please try again.");
+        return;
+      }
+
+      setSuccess("Login successful! Welcome back.");
+
+      setFormData({
+        email,
+        password: "",
+      });
+
+      navigate("/dashboard", { replace: true });
+    } catch (error) {
+      console.error("Login error:", error);
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
-    <div className="min-h-screen w-full bg-gradient-to-br from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] flex items-center justify-center px-4 py-8 overflow-hidden">
+    <div className="relative min-h-screen w-full bg-gradient-to-br from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] flex items-center justify-center px-4 py-8 overflow-hidden">
 
-      {/* =================================
-          BACKGROUND DECORATIONS
-      ================================= */}
+      {/* BACKGROUND DECORATIONS */}
 
       <motion.div
         animate={{
@@ -152,9 +153,7 @@ const Login = () => {
       />
 
       <motion.div
-        animate={{
-          scale: [1, 1.1, 1],
-        }}
+        animate={{ scale: [1, 1.1, 1] }}
         transition={{
           duration: 5,
           repeat: Infinity,
@@ -163,40 +162,22 @@ const Login = () => {
         className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 bg-[#E0FFFA]/60 rounded-full blur-3xl"
       />
 
-      {/* =================================
-          MAIN CARD
-      ================================= */}
+      {/* MAIN CARD */}
 
       <motion.div
-        initial={{
-          opacity: 0,
-          y: 40,
-          scale: 0.96,
-        }}
-        animate={{
-          opacity: 1,
-          y: 0,
-          scale: 1,
-        }}
-        transition={{
-          duration: 0.7,
-          ease: "easeOut",
-        }}
-        className="relative z-10 w-full max-w-5xl bg-white/80 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden border border-white/70"
+        initial={{ opacity: 0, y: 40, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.7, ease: "easeOut" }}
+        className="relative z-10 w-full max-w-5xl min-h-[620px] bg-white/80 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden border border-white/70"
       >
-        <div className="grid grid-cols-1 md:grid-cols-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 min-h-[620px]">
 
-          {/* =================================
-              LEFT SIDE - DESKTOP
-          ================================= */}
+          {/* LEFT SIDE */}
 
           <div className="hidden md:flex relative bg-gradient-to-br from-[#7AACEB] via-[#C6EBFD] to-[#E0FFFA] p-10 lg:p-14 flex-col justify-center overflow-hidden">
 
             <motion.div
-              animate={{
-                y: [0, -15, 0],
-                x: [0, 10, 0],
-              }}
+              animate={{ y: [0, -15, 0], x: [0, 10, 0] }}
               transition={{
                 duration: 5,
                 repeat: Infinity,
@@ -206,10 +187,7 @@ const Login = () => {
             />
 
             <motion.div
-              animate={{
-                y: [0, 15, 0],
-                x: [0, -10, 0],
-              }}
+              animate={{ y: [0, 15, 0], x: [0, -10, 0] }}
               transition={{
                 duration: 6,
                 repeat: Infinity,
@@ -220,20 +198,10 @@ const Login = () => {
 
             <div className="relative z-10">
 
-              {/* Logo */}
               <motion.div
-                initial={{
-                  opacity: 0,
-                  x: -30,
-                }}
-                animate={{
-                  opacity: 1,
-                  x: 0,
-                }}
-                transition={{
-                  delay: 0.2,
-                  duration: 0.5,
-                }}
+                initial={{ opacity: 0, x: -30 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.2, duration: 0.5 }}
                 className="flex items-center gap-3 mb-9"
               >
                 <div className="w-14 h-14 rounded-2xl bg-white shadow-lg flex items-center justify-center text-[#7AACEB]">
@@ -244,27 +212,16 @@ const Login = () => {
                   <h1 className="text-2xl font-bold text-[#374151]">
                     SpendWise
                   </h1>
-
                   <p className="text-sm text-[#6B7280]">
                     Student Finance
                   </p>
                 </div>
               </motion.div>
 
-              {/* Heading */}
               <motion.h2
-                initial={{
-                  opacity: 0,
-                  y: 20,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
-                transition={{
-                  delay: 0.3,
-                  duration: 0.5,
-                }}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.3, duration: 0.5 }}
                 className="text-4xl lg:text-5xl font-bold text-[#374151] leading-tight mb-5"
               >
                 Welcome
@@ -273,56 +230,31 @@ const Login = () => {
                 </span>
               </motion.h2>
 
-              {/* Description */}
               <motion.p
-                initial={{
-                  opacity: 0,
-                  y: 20,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
-                transition={{
-                  delay: 0.4,
-                  duration: 0.5,
-                }}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.4, duration: 0.5 }}
                 className="text-[#4B5563] text-base lg:text-lg leading-relaxed max-w-md"
               >
                 Continue your journey towards smarter
-                spending, better budgeting, and stronger
-                savings.
+                spending and stronger savings.
               </motion.p>
 
-              {/* Features */}
               <motion.div
-                initial={{
-                  opacity: 0,
-                  y: 20,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
-                transition={{
-                  delay: 0.5,
-                  duration: 0.5,
-                }}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.5, duration: 0.5 }}
                 className="mt-8 space-y-4"
               >
                 {[
                   "Track your daily expenses",
-                  "Manage your monthly budget",
+                  "Manage your finances",
                   "Reach your savings goals",
                 ].map((item) => (
-                  <div
-                    key={item}
-                    className="flex items-center gap-3"
-                  >
+                  <div key={item} className="flex items-center gap-3">
                     <div className="w-7 h-7 rounded-full bg-white/80 flex items-center justify-center text-[#6FCF97]">
                       <FaCheckCircle className="text-sm" />
                     </div>
-
                     <span className="text-[#374151] font-medium">
                       {item}
                     </span>
@@ -332,22 +264,15 @@ const Login = () => {
             </div>
           </div>
 
-          {/* =================================
-              RIGHT SIDE - LOGIN FORM
-          ================================= */}
+          {/* RIGHT SIDE */}
 
-          <div className="p-6 sm:p-8 md:p-10 lg:p-14">
+          <div className="p-6 sm:p-8 md:p-10 lg:p-14 flex flex-col justify-center">
 
-            {/* Mobile Logo */}
+            {/* MOBILE LOGO */}
+
             <motion.div
-              initial={{
-                opacity: 0,
-                y: -15,
-              }}
-              animate={{
-                opacity: 1,
-                y: 0,
-              }}
+              initial={{ opacity: 0, y: -15 }}
+              animate={{ opacity: 1, y: 0 }}
               className="flex md:hidden items-center justify-center gap-3 mb-7"
             >
               <div className="w-12 h-12 rounded-2xl bg-[#E0FFFA] flex items-center justify-center text-[#7AACEB]">
@@ -358,82 +283,86 @@ const Login = () => {
                 <h1 className="text-xl font-bold text-[#374151]">
                   SpendWise
                 </h1>
-
                 <p className="text-xs text-[#6B7280]">
                   Student Finance
                 </p>
               </div>
             </motion.div>
 
-            {/* Heading */}
+            {/* HEADING */}
+
             <motion.div
-              initial={{
-                opacity: 0,
-                y: 20,
-              }}
-              animate={{
-                opacity: 1,
-                y: 0,
-              }}
-              transition={{
-                delay: 0.2,
-              }}
-              className="mb-7"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.2 }}
+              className="mb-5 text-center"
             >
               <h2 className="text-3xl font-bold text-[#374151]">
                 Login
               </h2>
-
               <p className="text-[#6B7280] mt-2">
                 Welcome back! Please enter your details.
               </p>
             </motion.div>
 
-            {/* Error Message */}
+            {/* GOOGLE LOGIN */}
+
+            <GoogleLoginButton
+              onError={(message) => {
+                setError(message);
+                setSuccess("");
+              }}
+              onSuccess={() => {
+                setError("");
+                setSuccess("Google login successful! Welcome back.");
+
+                setTimeout(() => {
+                  navigate("/dashboard", { replace: true });
+                }, 500);
+              }}
+            />
+
+            {/* OR DIVIDER */}
+
+            <div className="flex items-center gap-3 mb-5">
+              <div className="flex-1 h-px bg-[#D1D5DB]" />
+              <span className="text-xs font-medium text-[#9CA3AF]">
+                OR
+              </span>
+              <div className="flex-1 h-px bg-[#D1D5DB]" />
+            </div>
+
+            {/* ERROR */}
+
             {error && (
               <motion.div
-                initial={{
-                  opacity: 0,
-                  y: -10,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
                 className="mb-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm"
               >
                 {error}
               </motion.div>
             )}
 
-            {/* Success Message */}
+            {/* SUCCESS */}
+
             {success && (
               <motion.div
-                initial={{
-                  opacity: 0,
-                  y: -10,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
                 className="mb-5 p-3.5 rounded-xl bg-green-50 border border-green-200 text-green-600 text-sm"
               >
                 {success}
               </motion.div>
             )}
 
-            {/* =================================
-                LOGIN FORM
-            ================================= */}
+            {/* LOGIN FORM */}
 
             <form
               onSubmit={handleSubmit}
               autoComplete="on"
               className="space-y-5"
             >
-
-              {/* Email */}
               <div>
                 <label
                   htmlFor="login-email"
@@ -454,12 +383,12 @@ const Login = () => {
                     placeholder="Enter your email"
                     autoComplete="username"
                     inputMode="email"
-                    className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-[#C6EBFD] bg-white focus:outline-none focus:ring-2 focus:ring-[#7AACEB]/40 focus:border-[#7AACEB] text-[#374151] placeholder:text-[#9CA3AF]"
+                    disabled={isLoading}
+                    className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-[#C6EBFD] bg-white focus:outline-none focus:ring-2 focus:ring-[#7AACEB]/40 focus:border-[#7AACEB] text-[#374151] placeholder:text-[#9CA3AF] disabled:opacity-60"
                   />
                 </div>
               </div>
 
-              {/* Password */}
               <div>
                 <label
                   htmlFor="login-password"
@@ -479,7 +408,8 @@ const Login = () => {
                     onChange={handleChange}
                     placeholder="Enter your password"
                     autoComplete="current-password"
-                    className="w-full pl-11 pr-12 py-3.5 rounded-xl border border-[#C6EBFD] bg-white focus:outline-none focus:ring-2 focus:ring-[#7AACEB]/40 focus:border-[#7AACEB] text-[#374151] placeholder:text-[#9CA3AF]"
+                    disabled={isLoading}
+                    className="w-full pl-11 pr-12 py-3.5 rounded-xl border border-[#C6EBFD] bg-white focus:outline-none focus:ring-2 focus:ring-[#7AACEB]/40 focus:border-[#7AACEB] text-[#374151] placeholder:text-[#9CA3AF] disabled:opacity-60"
                   />
 
                   <button
@@ -489,61 +419,45 @@ const Login = () => {
                     }
                     className="absolute right-4 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#7AACEB]"
                     aria-label={
-                      showPassword
-                        ? "Hide password"
-                        : "Show password"
+                      showPassword ? "Hide password" : "Show password"
                     }
                   >
-                    {showPassword ? (
-                      <FaEyeSlash />
-                    ) : (
-                      <FaEye />
-                    )}
+                    {showPassword ? <FaEyeSlash /> : <FaEye />}
                   </button>
                 </div>
               </div>
 
-              {/* Forgot Password */}
+              {/* FORGOT PASSWORD */}
+
               <div className="flex justify-end">
                 <button
                   type="button"
-                  onClick={() =>
-                    setError(
-                      "Forgot password functionality will be added later."
-                    )
-                  }
+                  onClick={() => navigate("/forgot-password")}
                   className="text-sm font-medium text-[#7AACEB] hover:text-[#EF99B4]"
                 >
                   Forgot Password?
                 </button>
               </div>
 
-              {/* Login Button */}
+              {/* LOGIN BUTTON */}
+
               <motion.button
                 type="submit"
-                whileHover={{
-                  scale: 1.02,
-                }}
-                whileTap={{
-                  scale: 0.98,
-                }}
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#7AACEB] to-[#EF99B4] text-white font-semibold shadow-lg shadow-[#7AACEB]/20 hover:shadow-xl"
+                disabled={isLoading}
+                whileHover={{ scale: isLoading ? 1 : 1.02 }}
+                whileTap={{ scale: isLoading ? 1 : 0.98 }}
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#7AACEB] to-[#EF99B4] text-white font-semibold shadow-lg shadow-[#7AACEB]/20 hover:shadow-xl disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                Login
+                {isLoading ? "Logging in..." : "Login"}
               </motion.button>
             </form>
 
-            {/* Register Link */}
+            {/* REGISTER LINK */}
+
             <motion.p
-              initial={{
-                opacity: 0,
-              }}
-              animate={{
-                opacity: 1,
-              }}
-              transition={{
-                delay: 0.6,
-              }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.6 }}
               className="text-center text-sm text-[#6B7280] mt-7"
             >
               Don't have an account?{" "}

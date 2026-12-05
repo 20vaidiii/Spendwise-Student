@@ -1,19 +1,20 @@
+
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  FaUserShield,
-  FaEnvelope,
-  FaLock,
   FaBell,
-  FaBullhorn,
-  FaHistory,
-  FaSave,
-  FaUndo,
-  FaTrash,
-  FaCheckCircle,
+  FaCheck,
   FaEye,
   FaEyeSlash,
+  FaLock,
+  FaSave,
   FaShieldAlt,
+  FaUserShield,
+  FaHistory,
+  FaTrash,
+  FaRedo,
+  FaCog,
+  FaCompressAlt,
 } from "react-icons/fa";
 
 import { useAdminAuth } from "../context/AdminAuthContext";
@@ -22,7 +23,7 @@ import {
   clearActivityLogs,
 } from "../../utils/activityLogger";
 
-const SETTINGS_KEY = "spendwise_admin_settings";
+const API_URL = "/api";
 
 const DEFAULT_SETTINGS = {
   notifications: true,
@@ -31,56 +32,224 @@ const DEFAULT_SETTINGS = {
   compactMode: false,
 };
 
+// ==========================================
+// PASSWORD INPUT
+// ==========================================
+
+const PasswordInput = ({
+  label,
+  value,
+  onChange,
+  placeholder,
+}) => {
+  const [showPassword, setShowPassword] = useState(false);
+
+  return (
+    <div className="space-y-2">
+      <label className="text-sm font-semibold text-gray-700">
+        {label}
+      </label>
+
+      <div className="relative">
+        <input
+          type={showPassword ? "text" : "password"}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 pr-12 text-sm outline-none transition focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
+        />
+
+        <button
+          type="button"
+          onClick={() => setShowPassword((prev) => !prev)}
+          className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 transition hover:text-blue-600"
+        >
+          {showPassword ? <FaEyeSlash /> : <FaEye />}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+// ==========================================
+// SETTING TOGGLE
+// ==========================================
+
+const SettingToggle = ({
+  title,
+  description,
+  checked,
+  onChange,
+  icon,
+  disabled,
+}) => {
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-2xl border border-gray-100 bg-white p-4 transition hover:border-blue-100 hover:shadow-sm">
+      <div className="flex items-center gap-3">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+          {icon}
+        </div>
+
+        <div>
+          <h4 className="text-sm font-bold text-gray-800">
+            {title}
+          </h4>
+
+          <p className="mt-1 text-xs text-gray-500">
+            {description}
+          </p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={`relative h-7 w-12 shrink-0 rounded-full transition ${
+          checked ? "bg-blue-600" : "bg-gray-300"
+        } disabled:cursor-wait disabled:opacity-60`}
+      >
+        <span
+          className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${
+            checked ? "left-6" : "left-1"
+          }`}
+        />
+      </button>
+    </div>
+  );
+};
+
+// ==========================================
+// MAIN ADMIN SETTINGS
+// ==========================================
+
 const AdminSettings = () => {
   const { admin, changeAdminPassword } = useAdminAuth();
 
-  /* ===============================
-      STATE
-  =============================== */
-
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [originalSettings, setOriginalSettings] = useState(DEFAULT_SETTINGS);
+
+  const [isLoadingSettings, setIsLoadingSettings] = useState(true);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+  const [isResettingSettings, setIsResettingSettings] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
-  const [showCurrentPassword, setShowCurrentPassword] =
-    useState(false);
-
-  const [showNewPassword, setShowNewPassword] =
-    useState(false);
-
-  const [showConfirmPassword, setShowConfirmPassword] =
-    useState(false);
-
   const [message, setMessage] = useState("");
-  const [messageType, setMessageType] = useState("");
+  const [messageType, setMessageType] = useState("success");
 
   const [activityCount, setActivityCount] = useState(0);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [isClearingActivity, setIsClearingActivity] = useState(false);
 
-  /* ===============================
-      LOAD SETTINGS
-  =============================== */
+  // ==========================================
+  // MESSAGE HELPER
+  // ==========================================
 
-  useEffect(() => {
+  const showMessage = (text, type = "success") => {
+    setMessage(text);
+    setMessageType(type);
+  };
+
+  // ==========================================
+  // GET ADMIN TOKEN
+  // ==========================================
+
+  const getAdminToken = () => {
+    return sessionStorage.getItem("spendwise_admin_token");
+  };
+
+  // ==========================================
+  // API HEADERS
+  // ==========================================
+
+  const getHeaders = () => {
+    const token = getAdminToken();
+
+    return {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    };
+  };
+
+  // ==========================================
+  // LOAD SETTINGS FROM MONGODB
+  // ==========================================
+
+  const loadSettings = async () => {
+    setIsLoadingSettings(true);
+
     try {
-      const savedSettings = localStorage.getItem(SETTINGS_KEY);
+      const token = getAdminToken();
 
-      if (savedSettings) {
-        const parsedSettings = JSON.parse(savedSettings);
+      if (!token) {
+        throw new Error("Admin session not found. Please log in again.");
+      }
 
-        setSettings({
-          ...DEFAULT_SETTINGS,
-          ...parsedSettings,
-        });
+      const response = await fetch(`${API_URL}/admin/settings`, {
+        method: "GET",
+        headers: getHeaders(),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to load admin settings."
+        );
+      }
+
+      const loadedSettings = {
+        ...DEFAULT_SETTINGS,
+        ...(data.settings || {}),
+      };
+
+      setSettings(loadedSettings);
+      setOriginalSettings(loadedSettings);
+    } catch (error) {
+      console.error("Load admin settings error:", error);
+
+      showMessage(
+        error.message || "Unable to load settings.",
+        "error"
+      );
+    } finally {
+      setIsLoadingSettings(false);
+    }
+  };
+
+  // ==========================================
+  // LOAD ACTIVITY COUNT
+  // ==========================================
+
+  const updateActivityCount = async () => {
+    try {
+      const logs = await getActivityLogs();
+
+      if (Array.isArray(logs)) {
+        setActivityCount(logs.length);
+      } else if (Array.isArray(logs?.activities)) {
+        setActivityCount(logs.activities.length);
+      } else if (Array.isArray(logs?.logs)) {
+        setActivityCount(logs.logs.length);
+      } else {
+        setActivityCount(0);
       }
     } catch (error) {
-      console.error(
-        "Failed to load admin settings:",
-        error
-      );
+      console.error("Activity count error:", error);
     }
+  };
 
+  // ==========================================
+  // INITIAL LOAD
+  // ==========================================
+
+  useEffect(() => {
+    loadSettings();
     updateActivityCount();
 
     const handleActivityUpdate = () => {
@@ -92,647 +261,675 @@ const AdminSettings = () => {
       handleActivityUpdate
     );
 
-    window.addEventListener(
-      "storage",
-      handleActivityUpdate
-    );
-
     return () => {
       window.removeEventListener(
         "spendwise-activity-updated",
         handleActivityUpdate
       );
-
-      window.removeEventListener(
-        "storage",
-        handleActivityUpdate
-      );
     };
   }, []);
 
-  /* ===============================
-      ACTIVITY COUNT
-  =============================== */
+  // ==========================================
+  // SAVE INDIVIDUAL SETTING TO MONGODB
+  // ==========================================
 
-  const updateActivityCount = () => {
-    const logs = getActivityLogs();
-    setActivityCount(logs.length);
-  };
+  const handleSettingChange = async (key, value) => {
+    if (isSavingSettings || isLoadingSettings || isResettingSettings) {
+      return;
+    }
 
-  /* ===============================
-      SHOW MESSAGE
-  =============================== */
+    const previousSettings = { ...settings };
 
-  const showMessage = (text, type = "success") => {
-    setMessage(text);
-    setMessageType(type);
-
-    setTimeout(() => {
-      setMessage("");
-      setMessageType("");
-    }, 3500);
-  };
-
-  /* ===============================
-      SETTINGS CHANGE
-  =============================== */
-
-  const handleSettingChange = (key) => {
+    // Update the UI immediately
     setSettings((prev) => ({
       ...prev,
-      [key]: !prev[key],
+      [key]: value,
     }));
-  };
 
-  /* ===============================
-      SAVE SETTINGS
-  =============================== */
+    setIsSavingSettings(true);
+    setMessage("");
 
-  const handleSaveSettings = () => {
     try {
-      localStorage.setItem(
-        SETTINGS_KEY,
-        JSON.stringify(settings)
-      );
+      const token = getAdminToken();
+
+      if (!token) {
+        throw new Error("Admin session not found. Please log in again.");
+      }
+
+      const response = await fetch(`${API_URL}/admin/settings`, {
+        method: "PUT",
+        headers: getHeaders(),
+        body: JSON.stringify({
+          [key]: value,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to save setting."
+        );
+      }
+
+      const savedSettings = {
+        ...DEFAULT_SETTINGS,
+        ...(data.settings || {}),
+      };
+
+      setSettings(savedSettings);
+      setOriginalSettings(savedSettings);
 
       window.dispatchEvent(
-        new CustomEvent(
-          "spendwise-admin-settings-updated"
-        )
+        new Event("spendwise-admin-settings-updated")
       );
 
-      showMessage(
-        "Admin settings saved successfully.",
-        "success"
-      );
+      showMessage("Setting saved successfully!", "success");
     } catch (error) {
-      console.error(
-        "Failed to save settings:",
-        error
-      );
+      console.error("Setting update error:", error);
+
+      // Restore previous value if saving fails
+      setSettings(previousSettings);
 
       showMessage(
-        "Failed to save settings.",
+        error.message || "Unable to save setting.",
         "error"
       );
+    } finally {
+      setIsSavingSettings(false);
     }
   };
 
-  /* ===============================
-      RESET SETTINGS
-  =============================== */
+  // ==========================================
+  // SAVE SETTINGS TO MONGODB
+  // ==========================================
 
-  const handleResetSettings = () => {
-    const confirmed = window.confirm(
-      "Reset all admin settings to their default values?"
-    );
+  const handleSaveSettings = async () => {
+    if (isSavingSettings || isResettingSettings) return;
 
-    if (!confirmed) return;
+    setIsSavingSettings(true);
+    setMessage("");
 
-    setSettings(DEFAULT_SETTINGS);
+    try {
+      const token = getAdminToken();
 
-    localStorage.setItem(
-      SETTINGS_KEY,
-      JSON.stringify(DEFAULT_SETTINGS)
-    );
+      if (!token) {
+        throw new Error("Admin session not found. Please log in again.");
+      }
 
-    window.dispatchEvent(
-      new CustomEvent(
-        "spendwise-admin-settings-updated"
-      )
-    );
+      const response = await fetch(`${API_URL}/admin/settings`, {
+        method: "PUT",
+        headers: getHeaders(),
+        body: JSON.stringify(settings),
+      });
 
-    showMessage(
-      "Admin settings have been reset.",
-      "success"
-    );
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to save settings."
+        );
+      }
+
+      const savedSettings = {
+        ...DEFAULT_SETTINGS,
+        ...(data.settings || settings),
+      };
+
+      setSettings(savedSettings);
+      setOriginalSettings(savedSettings);
+
+      window.dispatchEvent(
+        new Event("spendwise-admin-settings-updated")
+      );
+
+      showMessage("Admin settings saved successfully!", "success");
+    } catch (error) {
+      console.error("Save admin settings error:", error);
+
+      showMessage(
+        error.message || "Unable to save settings.",
+        "error"
+      );
+    } finally {
+      setIsSavingSettings(false);
+    }
   };
 
-  /* ===============================
-      CHANGE PASSWORD
-  =============================== */
+  // ==========================================
+  // RESET SETTINGS IN MONGODB
+  // ==========================================
 
-  const handleChangePassword = (event) => {
-    event.preventDefault();
+  const handleResetSettings = async () => {
+    if (isSavingSettings || isResettingSettings) return;
+
+    setIsResettingSettings(true);
+    setMessage("");
+
+    try {
+      const token = getAdminToken();
+
+      if (!token) {
+        throw new Error("Admin session not found. Please log in again.");
+      }
+
+      const response = await fetch(`${API_URL}/admin/settings`, {
+        method: "PUT",
+        headers: getHeaders(),
+        body: JSON.stringify(DEFAULT_SETTINGS),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to reset settings."
+        );
+      }
+
+      const resetSettings = {
+        ...DEFAULT_SETTINGS,
+        ...(data.settings || {}),
+      };
+
+      setSettings(resetSettings);
+      setOriginalSettings(resetSettings);
+
+      window.dispatchEvent(
+        new Event("spendwise-admin-settings-updated")
+      );
+
+      showMessage("Settings restored to default successfully!", "success");
+    } catch (error) {
+      console.error("Reset settings error:", error);
+
+      showMessage(
+        error.message || "Unable to reset settings.",
+        "error"
+      );
+    } finally {
+      setIsResettingSettings(false);
+    }
+  };
+
+  // ==========================================
+  // CHANGE ADMIN PASSWORD
+  // ==========================================
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setMessage("");
 
     if (!currentPassword || !newPassword || !confirmPassword) {
+      showMessage("Please fill all password fields.", "error");
+      return;
+    }
+
+    if (newPassword.length < 8) {
       showMessage(
-        "Please fill in all password fields.",
+        "New password must contain at least 8 characters.",
         "error"
       );
       return;
     }
 
-    if (newPassword.length < 6) {
+    if (currentPassword === newPassword) {
       showMessage(
-        "New password must contain at least 6 characters.",
+        "New password must be different from current password.",
         "error"
       );
       return;
     }
 
     if (newPassword !== confirmPassword) {
+      showMessage("New passwords do not match.", "error");
+      return;
+    }
+
+    setIsChangingPassword(true);
+
+    try {
+      const result = await changeAdminPassword(
+        currentPassword,
+        newPassword
+      );
+
+      if (!result?.success) {
+        throw new Error(
+          result?.message || "Unable to change password."
+        );
+      }
+
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+
+      showMessage("Admin password changed successfully!", "success");
+    } catch (error) {
+      console.error("Change password error:", error);
+
       showMessage(
-        "New password and confirm password do not match.",
+        error.message || "Unable to change password.",
         "error"
       );
-      return;
+    } finally {
+      setIsChangingPassword(false);
     }
-
-    const result = changeAdminPassword(
-      currentPassword,
-      newPassword
-    );
-
-    if (!result.success) {
-      showMessage(result.message, "error");
-      return;
-    }
-
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-
-    showMessage(
-      "Admin password changed successfully.",
-      "success"
-    );
   };
 
-  /* ===============================
-      CLEAR ACTIVITY
-  =============================== */
+  // ==========================================
+  // CLEAR ACTIVITY LOGS
+  // ==========================================
 
-  const handleClearActivity = () => {
+  const handleClearActivity = async () => {
     const confirmed = window.confirm(
-      "Are you sure you want to clear all activity logs?"
+      "Are you sure you want to clear all activity logs? This action cannot be undone."
     );
 
     if (!confirmed) return;
 
-    clearActivityLogs();
+    setIsClearingActivity(true);
+    setMessage("");
 
-    updateActivityCount();
+    try {
+      await clearActivityLogs();
 
-    showMessage(
-      "All activity logs have been cleared.",
-      "success"
-    );
+      await updateActivityCount();
+
+      showMessage("Activity logs cleared successfully!", "success");
+
+      window.dispatchEvent(
+        new Event("spendwise-activity-updated")
+      );
+    } catch (error) {
+      console.error("Clear activity logs error:", error);
+
+      showMessage(
+        error.message || "Unable to clear activity logs.",
+        "error"
+      );
+    } finally {
+      setIsClearingActivity(false);
+    }
   };
 
-  /* ===============================
-      PASSWORD INPUT
-  =============================== */
+  // ==========================================
+  // CHECK UNSAVED CHANGES
+  // ==========================================
 
-  const PasswordInput = ({
-    value,
-    onChange,
-    placeholder,
-    show,
-    setShow,
-  }) => {
-    return (
-      <div className="relative">
-        <input
-          type={show ? "text" : "password"}
-          value={value}
-          onChange={onChange}
-          placeholder={placeholder}
-          className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3.5 pr-12 text-sm text-slate-700 outline-none transition focus:border-[#7AACEB] focus:ring-4 focus:ring-[#7AACEB]/10"
-        />
+  const hasChanges =
+    JSON.stringify(settings) !== JSON.stringify(originalSettings);
 
-        <button
-          type="button"
-          onClick={() => setShow((prev) => !prev)}
-          className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-[#4773A9]"
-        >
-          {show ? <FaEyeSlash /> : <FaEye />}
-        </button>
-      </div>
-    );
-  };
+  // ==========================================
+  // UI
+  // ==========================================
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="min-h-screen space-y-7 bg-[#f8faff] p-4 md:p-7">
 
-      {/* ===============================
-          HEADER
-      =============================== */}
+      {/* HEADER */}
 
       <motion.div
-        initial={{ opacity: 0, y: 15 }}
+        initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#182B49] via-[#203A60] to-[#315782] p-6 shadow-xl sm:p-8"
+        className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#477fce] via-[#679ce0] to-[#83b8eb] p-6 text-white shadow-lg md:p-8"
       >
-        <div className="absolute -right-16 -top-16 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
-        <div className="absolute -bottom-20 left-1/3 h-48 w-48 rounded-full bg-[#C6EBFD]/10 blur-3xl" />
+        <div className="absolute -right-10 -top-16 h-56 w-56 rounded-full bg-white/10" />
+        <div className="absolute -bottom-20 right-32 h-48 w-48 rounded-full bg-white/10" />
 
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative z-10 flex flex-col justify-between gap-5 md:flex-row md:items-center">
           <div>
-            <div className="mb-3 flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10">
-                <FaShieldAlt className="text-xl text-[#C6EBFD]" />
-              </div>
-
-              <span className="rounded-full bg-emerald-400/10 px-3 py-1 text-xs font-bold text-emerald-300">
-                Administrator
-              </span>
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-white/20 text-2xl">
+              <FaCog />
             </div>
 
-            <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
+            <h1 className="text-2xl font-extrabold md:text-3xl">
               Admin Settings
             </h1>
 
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-white/60">
-              Manage your administrator account, password,
-              notifications and activity preferences.
+            <p className="mt-2 text-sm text-blue-50">
+              Manage your admin profile, security and preferences.
             </p>
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-white/10 px-5 py-4 backdrop-blur-md">
-            <p className="text-xs font-medium text-white/45">
-              Logged in as
-            </p>
+          <div className="rounded-2xl border border-white/20 bg-white/15 p-4 backdrop-blur-md">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/20 text-xl">
+                <FaUserShield />
+              </div>
 
-            <p className="mt-1 text-sm font-bold text-white">
-              {admin?.name || "SpendWise Admin"}
-            </p>
+              <div>
+                <p className="font-bold">
+                  {admin?.name || "Administrator"}
+                </p>
 
-            <p className="mt-1 text-xs text-white/50">
-              {admin?.email || "admin@spendwise.com"}
-            </p>
+                <p className="text-xs text-blue-50">
+                  {admin?.email || "Admin Account"}
+                </p>
+
+                <span className="mt-1 inline-block rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+                  Administrator
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </motion.div>
 
-      {/* ===============================
-          MESSAGE
-      =============================== */}
+      {/* MESSAGE */}
 
       {message && (
         <motion.div
-          initial={{ opacity: 0, y: -10 }}
+          initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
-          className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold ${
+          className={`flex items-center gap-3 rounded-xl border p-4 text-sm font-medium ${
             messageType === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+              ? "border-green-200 bg-green-50 text-green-700"
               : "border-red-200 bg-red-50 text-red-700"
           }`}
         >
-          <FaCheckCircle />
+          {messageType === "success" ? <FaCheck /> : <FaShieldAlt />}
           {message}
         </motion.div>
       )}
 
-      {/* ===============================
-          PROFILE
-      =============================== */}
+      {/* PROFILE */}
 
       <motion.section
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.05 }}
-        className="rounded-3xl border border-slate-100 bg-white p-6 shadow-sm sm:p-7"
+        className="rounded-3xl border border-gray-100 bg-white p-5 shadow-sm md:p-7"
       >
-        <div className="mb-6">
-          <h2 className="text-lg font-extrabold text-slate-800">
-            Administrator Profile
-          </h2>
+        <div className="mb-6 flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+            <FaUserShield />
+          </div>
 
-          <p className="mt-1 text-sm text-slate-400">
-            Your current administrator account information.
-          </p>
+          <div>
+            <h2 className="font-bold text-gray-800">
+              Admin Profile
+            </h2>
+
+            <p className="text-xs text-gray-500">
+              Your administrator account information
+            </p>
+          </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-xl bg-gray-50 p-4">
+            <p className="text-xs font-medium text-gray-400">
+              ADMIN NAME
+            </p>
 
-          <div className="flex items-center gap-4 rounded-2xl bg-[#F8FBFF] p-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E8F5FF] text-[#4773A9]">
-              <FaUserShield />
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-slate-400">
-                Name
-              </p>
-
-              <p className="mt-1 font-bold text-slate-700">
-                {admin?.name || "SpendWise Admin"}
-              </p>
-            </div>
+            <p className="mt-2 font-bold text-gray-800">
+              {admin?.name || "Not available"}
+            </p>
           </div>
 
-          <div className="flex items-center gap-4 rounded-2xl bg-[#F8FBFF] p-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E0FFFA] text-[#398C82]">
-              <FaEnvelope />
-            </div>
+          <div className="rounded-xl bg-gray-50 p-4">
+            <p className="text-xs font-medium text-gray-400">
+              EMAIL ADDRESS
+            </p>
 
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-400">
-                Email
-              </p>
-
-              <p className="mt-1 truncate font-bold text-slate-700">
-                {admin?.email || "admin@spendwise.com"}
-              </p>
-            </div>
+            <p className="mt-2 break-all font-bold text-gray-800">
+              {admin?.email || "Not available"}
+            </p>
           </div>
-
         </div>
       </motion.section>
 
-      {/* ===============================
-          PASSWORD
-      =============================== */}
+      {/* PASSWORD */}
 
       <motion.section
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="rounded-3xl border border-slate-100 bg-white p-6 shadow-sm sm:p-7"
+        className="rounded-3xl border border-gray-100 bg-white p-5 shadow-sm md:p-7"
       >
-        <div className="mb-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FCE2DA] text-[#C66C75]">
-              <FaLock />
-            </div>
+        <div className="mb-6 flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-pink-50 text-pink-500">
+            <FaLock />
+          </div>
 
-            <div>
-              <h2 className="text-lg font-extrabold text-slate-800">
-                Change Password
-              </h2>
+          <div>
+            <h2 className="font-bold text-gray-800">
+              Change Password
+            </h2>
 
-              <p className="text-sm text-slate-400">
-                Update your administrator login password.
-              </p>
-            </div>
+            <p className="text-xs text-gray-500">
+              Keep your administrator account secure
+            </p>
           </div>
         </div>
 
         <form
           onSubmit={handleChangePassword}
-          className="grid gap-5 md:grid-cols-3"
+          className="space-y-5"
         >
-          <div>
-            <label className="mb-2 block text-xs font-bold text-slate-600">
-              Current Password
-            </label>
-
+          <div className="grid gap-5 md:grid-cols-2">
             <PasswordInput
+              label="Current Password"
               value={currentPassword}
-              onChange={(e) =>
-                setCurrentPassword(e.target.value)
-              }
-              placeholder="Current password"
-              show={showCurrentPassword}
-              setShow={setShowCurrentPassword}
+              onChange={setCurrentPassword}
+              placeholder="Enter current password"
             />
-          </div>
-
-          <div>
-            <label className="mb-2 block text-xs font-bold text-slate-600">
-              New Password
-            </label>
 
             <PasswordInput
+              label="New Password"
               value={newPassword}
-              onChange={(e) =>
-                setNewPassword(e.target.value)
-              }
-              placeholder="New password"
-              show={showNewPassword}
-              setShow={setShowNewPassword}
+              onChange={setNewPassword}
+              placeholder="Enter new password"
             />
-          </div>
-
-          <div>
-            <label className="mb-2 block text-xs font-bold text-slate-600">
-              Confirm Password
-            </label>
 
             <PasswordInput
+              label="Confirm New Password"
               value={confirmPassword}
-              onChange={(e) =>
-                setConfirmPassword(e.target.value)
-              }
-              placeholder="Confirm password"
-              show={showConfirmPassword}
-              setShow={setShowConfirmPassword}
+              onChange={setConfirmPassword}
+              placeholder="Confirm new password"
             />
           </div>
 
-          <div className="md:col-span-3">
-            <motion.button
-              type="submit"
-              whileHover={{ scale: 1.01 }}
-              whileTap={{ scale: 0.98 }}
-              className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#4773A9] to-[#7AACEB] px-5 py-3 text-sm font-bold text-white shadow-lg shadow-[#7AACEB]/20"
-            >
-              <FaLock />
-              Change Password
-            </motion.button>
-          </div>
+          <button
+            type="submit"
+            disabled={isChangingPassword}
+            className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#477fce] to-[#78a9e8] px-6 py-3 text-sm font-bold text-white shadow-md transition hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <FaLock />
+
+            {isChangingPassword
+              ? "Changing Password..."
+              : "Update Password"}
+          </button>
         </form>
       </motion.section>
 
-      {/* ===============================
-          NOTIFICATIONS
-      =============================== */}
+      {/* PREFERENCES */}
 
       <motion.section
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.15 }}
-        className="rounded-3xl border border-slate-100 bg-white p-6 shadow-sm sm:p-7"
+        className="rounded-3xl border border-gray-100 bg-white p-5 shadow-sm md:p-7"
       >
-        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E8D9FF] text-[#8060A8]">
-              <FaBell />
-            </div>
-
-            <div>
-              <h2 className="text-lg font-extrabold text-slate-800">
-                Notifications
-              </h2>
-
-              <p className="text-sm text-slate-400">
-                Control what appears in your admin notification center.
-              </p>
-            </div>
+        <div className="mb-6 flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-500">
+            <FaBell />
           </div>
 
-          <div className="rounded-full bg-[#F3F8FF] px-4 py-2 text-xs font-bold text-[#4773A9]">
-            {activityCount} activity records
+          <div>
+            <h2 className="font-bold text-gray-800">
+              Application Preferences
+            </h2>
+
+            <p className="text-xs text-gray-500">
+              Manage your admin dashboard preferences
+            </p>
           </div>
         </div>
 
-        <div className="space-y-3">
+        {isLoadingSettings ? (
+          <div className="flex items-center justify-center gap-3 py-12 text-sm text-gray-500">
+            <div className="h-5 w-5 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
+            Loading settings from database...
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <SettingToggle
+              title="All Notifications"
+              description="Enable or disable all admin notifications"
+              checked={settings.notifications}
+              onChange={(value) =>
+                handleSettingChange("notifications", value)
+              }
+              icon={<FaBell />}
+              disabled={isSavingSettings || isResettingSettings}
+            />
 
-          {/* MASTER */}
+            <SettingToggle
+              title="Activity Notifications"
+              description="Receive notifications about user activities"
+              checked={settings.activityNotifications}
+              onChange={(value) =>
+                handleSettingChange("activityNotifications", value)
+              }
+              icon={<FaHistory />}
+              disabled={isSavingSettings || isResettingSettings}
+            />
 
-          <SettingToggle
-            icon={FaBell}
-            title="Enable Notifications"
-            description="Show notifications in the admin navbar."
-            enabled={settings.notifications}
-            onClick={() =>
-              handleSettingChange("notifications")
-            }
-          />
+            <SettingToggle
+              title="Announcement Notifications"
+              description="Receive notifications about announcements"
+              checked={settings.announcementNotifications}
+              onChange={(value) =>
+                handleSettingChange("announcementNotifications", value)
+              }
+              icon={<FaBell />}
+              disabled={isSavingSettings || isResettingSettings}
+            />
 
-          {/* ACTIVITY */}
+            <SettingToggle
+              title="Compact Mode"
+              description="Use a more compact admin dashboard layout"
+              checked={settings.compactMode}
+              onChange={(value) =>
+                handleSettingChange("compactMode", value)
+              }
+              icon={<FaCompressAlt />}
+              disabled={isSavingSettings || isResettingSettings}
+            />
+          </div>
+        )}
 
-          <SettingToggle
-            icon={FaHistory}
-            title="Activity Notifications"
-            description="Show student login, logout and financial activity."
-            enabled={settings.activityNotifications}
-            onClick={() =>
-              handleSettingChange(
-                "activityNotifications"
-              )
-            }
-          />
-
-          {/* ANNOUNCEMENTS */}
-
-          <SettingToggle
-            icon={FaBullhorn}
-            title="Announcement Notifications"
-            description="Show new announcements in the notification center."
-            enabled={settings.announcementNotifications}
-            onClick={() =>
-              handleSettingChange(
-                "announcementNotifications"
-              )
-            }
-          />
-
-        </div>
+        <p className="mt-4 text-xs text-gray-400">
+          Each preference is automatically saved to MongoDB when changed.
+        </p>
       </motion.section>
 
-      {/* ===============================
-          ACTIVITY MANAGEMENT
-      =============================== */}
+      {/* ACTIVITY LOGS */}
 
       <motion.section
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        className="rounded-3xl border border-slate-100 bg-white p-6 shadow-sm sm:p-7"
+        className="rounded-3xl border border-gray-100 bg-white p-5 shadow-sm md:p-7"
       >
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-
+        <div className="flex flex-col justify-between gap-5 md:flex-row md:items-center">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E0FFFA] text-[#398C82]">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-50 text-orange-500">
               <FaHistory />
             </div>
 
             <div>
-              <h2 className="text-lg font-extrabold text-slate-800">
-                Activity Log Management
+              <h2 className="font-bold text-gray-800">
+                Activity Logs
               </h2>
 
-              <p className="text-sm text-slate-400">
-                There are currently{" "}
-                <span className="font-bold text-slate-600">
-                  {activityCount}
-                </span>{" "}
-                stored activity records.
+              <p className="text-xs text-gray-500">
+                Manage recorded application activities
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleClearActivity}
-            className="flex items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-5 py-3 text-sm font-bold text-red-600 transition hover:bg-red-100"
-          >
-            <FaTrash />
-            Clear Activity Logs
-          </button>
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-blue-50 px-5 py-3 text-center">
+              <p className="text-2xl font-extrabold text-blue-600">
+                {activityCount}
+              </p>
 
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                Total Logs
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleClearActivity}
+              disabled={isClearingActivity}
+              className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm font-bold text-red-600 transition hover:bg-red-100 disabled:opacity-50"
+            >
+              <FaTrash />
+
+              {isClearingActivity ? "Clearing..." : "Clear Logs"}
+            </button>
+          </div>
         </div>
       </motion.section>
 
-      {/* ===============================
-          BOTTOM ACTIONS
-      =============================== */}
+      {/* BOTTOM ACTIONS */}
 
-      <div className="flex flex-col-reverse gap-3 pb-5 sm:flex-row sm:justify-end">
-
-        <button
-          type="button"
-          onClick={handleResetSettings}
-          className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
-        >
-          <FaUndo />
-          Reset Settings
-        </button>
-
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.01 }}
-          whileTap={{ scale: 0.98 }}
-          onClick={handleSaveSettings}
-          className="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#4773A9] to-[#7AACEB] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-[#7AACEB]/20"
-        >
-          <FaSave />
-          Save Settings
-        </motion.button>
-
-      </div>
-    </div>
-  );
-};
-
-/* ===============================
-    TOGGLE COMPONENT
-=============================== */
-
-const SettingToggle = ({
-  icon: Icon,
-  title,
-  description,
-  enabled,
-  onClick,
-}) => {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-4 rounded-2xl border border-slate-100 bg-slate-50/70 p-4 text-left transition hover:border-[#C6EBFD] hover:bg-[#F8FBFF]"
-    >
-      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-[#4773A9] shadow-sm">
-        <Icon />
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-bold text-slate-700">
-          {title}
-        </p>
-
-        <p className="mt-1 text-xs leading-5 text-slate-400">
-          {description}
-        </p>
-      </div>
-
-      <div
-        className={`relative h-7 w-12 shrink-0 rounded-full p-1 transition ${
-          enabled
-            ? "bg-[#7AACEB]"
-            : "bg-slate-300"
-        }`}
+      <motion.div
+        initial={{ opacity: 0, y: 15 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="flex flex-col justify-between gap-4 rounded-3xl border border-gray-100 bg-white p-5 shadow-sm sm:flex-row sm:items-center md:p-6"
       >
-        <motion.div
-          animate={{
-            x: enabled ? 20 : 0,
-          }}
-          className="h-5 w-5 rounded-full bg-white shadow-sm"
-        />
-      </div>
-    </button>
+        <div>
+          <h3 className="font-bold text-gray-800">
+            Settings Management
+          </h3>
+
+          <p className="mt-1 text-xs text-gray-500">
+            Your preferences are stored securely in MongoDB.
+          </p>
+
+          {hasChanges && (
+            <p className="mt-2 text-xs font-semibold text-orange-500">
+              You have unsaved changes.
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <button
+            type="button"
+            onClick={handleResetSettings}
+            disabled={
+              isLoadingSettings ||
+              isResettingSettings ||
+              isSavingSettings
+            }
+            className="flex items-center justify-center gap-2 rounded-xl border border-gray-200 px-5 py-3 text-sm font-bold text-gray-600 transition hover:bg-gray-50 disabled:opacity-50"
+          >
+            <FaRedo />
+
+            {isResettingSettings ? "Resetting..." : "Reset Settings"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSaveSettings}
+            disabled={
+              isLoadingSettings ||
+              isSavingSettings ||
+              isResettingSettings ||
+              !hasChanges
+            }
+            className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#477fce] to-[#78a9e8] px-6 py-3 text-sm font-bold text-white shadow-md transition hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <FaSave />
+
+            {isSavingSettings ? "Saving..." : "Save Settings"}
+          </button>
+        </div>
+      </motion.div>
+    </div>
   );
 };
 

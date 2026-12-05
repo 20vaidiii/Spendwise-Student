@@ -1,150 +1,142 @@
+
 import { useState } from "react";
-import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
 
 import {
-  FaLock,
-  FaEnvelope,
-  FaArrowRight,
-  FaShieldAlt,
-  FaChartLine,
-  FaUsers,
   FaWallet,
   FaEye,
   FaEyeSlash,
+  FaEnvelope,
+  FaLock,
+  FaCheckCircle,
 } from "react-icons/fa";
 
 import { useAdminAuth } from "../context/AdminAuthContext";
 
 const AdminLogin = () => {
   const navigate = useNavigate();
-
   const { loginAdmin } = useAdminAuth();
 
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
-  // =====================================
-  // Handle Admin Login
-  // =====================================
-  const handleSubmit = (event) => {
-    event.preventDefault();
+  const [formData, setFormData] = useState({
+    email: "",
+    password: "",
+  });
+
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+
+    setFormData((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
 
     setError("");
+    setSuccess("");
+  };
 
-    if (!email.trim() || !password) {
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    if (isLoading) return;
+
+    setError("");
+    setSuccess("");
+
+    const email = formData.email.trim().toLowerCase();
+    const password = formData.password;
+
+    if (!email || !password) {
       setError("Please enter your email and password.");
       return;
     }
 
-    setLoading(true);
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-    setTimeout(() => {
-      const result = loginAdmin(email, password);
+    if (!emailPattern.test(email)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
 
-      if (result.success) {
-        navigate("/admin/dashboard", {
-          replace: true,
-        });
-      } else {
-        setError(result.message);
-        setLoading(false);
+    try {
+      setIsLoading(true);
+
+      const result = await loginAdmin(email, password);
+
+      if (!result.success) {
+        setError(result.message || "Invalid admin email or password.");
+        return;
       }
-    }, 500);
+
+      setSuccess("Admin login successful! Redirecting...");
+
+      navigate("/admin/dashboard", { replace: true });
+    } catch (err) {
+      console.error("Admin login error:", err);
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  // =====================================
-  // Main UI
-  // =====================================
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] px-4 py-8">
+    <div className="min-h-screen w-full bg-gradient-to-br from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] flex items-center justify-center px-4 py-8 overflow-hidden">
 
-      {/* =====================================
-          Decorative Background
-      ===================================== */}
+      {/* BACKGROUND DECORATIONS */}
 
       <motion.div
         animate={{
-          x: [0, 30, 0],
           y: [0, -20, 0],
+          x: [0, 10, 0],
+          rotate: [0, 8, 0],
+        }}
+        transition={{
+          duration: 6,
+          repeat: Infinity,
+          ease: "easeInOut",
+        }}
+        className="absolute top-8 left-4 md:left-16 w-24 h-24 md:w-36 md:h-36 bg-[#EF99B4]/30 rounded-full blur-2xl"
+      />
+
+      <motion.div
+        animate={{
+          y: [0, 20, 0],
+          x: [0, -10, 0],
+          rotate: [0, -8, 0],
         }}
         transition={{
           duration: 7,
           repeat: Infinity,
           ease: "easeInOut",
         }}
-        className="absolute -left-24 -top-24 h-72 w-72 rounded-full bg-[#EF99B4]/25 blur-3xl"
+        className="absolute bottom-8 right-4 md:right-16 w-28 h-28 md:w-44 md:h-44 bg-[#7AACEB]/30 rounded-full blur-2xl"
       />
 
       <motion.div
         animate={{
-          x: [0, -30, 0],
-          y: [0, 25, 0],
+          scale: [1, 1.1, 1],
         }}
         transition={{
-          duration: 8,
+          duration: 5,
           repeat: Infinity,
           ease: "easeInOut",
         }}
-        className="absolute -bottom-24 -right-24 h-80 w-80 rounded-full bg-[#7AACEB]/25 blur-3xl"
+        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 bg-[#E0FFFA]/60 rounded-full blur-3xl"
       />
 
-      {/* =====================================
-          Floating Shapes
-      ===================================== */}
-
-      <motion.div
-        animate={{
-          rotate: 360,
-          y: [0, -15, 0],
-        }}
-        transition={{
-          rotate: {
-            duration: 20,
-            repeat: Infinity,
-            ease: "linear",
-          },
-          y: {
-            duration: 4,
-            repeat: Infinity,
-            ease: "easeInOut",
-          },
-        }}
-        className="absolute left-[8%] top-[18%] hidden h-14 w-14 rounded-2xl border border-white/60 bg-white/30 backdrop-blur-md sm:block"
-      />
-
-      <motion.div
-        animate={{
-          rotate: -360,
-          y: [0, 15, 0],
-        }}
-        transition={{
-          rotate: {
-            duration: 18,
-            repeat: Infinity,
-            ease: "linear",
-          },
-          y: {
-            duration: 5,
-            repeat: Infinity,
-            ease: "easeInOut",
-          },
-        }}
-        className="absolute bottom-[15%] right-[10%] hidden h-10 w-10 rounded-full border border-white/60 bg-white/30 backdrop-blur-md sm:block"
-      />
-
-      {/* =====================================
-          Main Card
-      ===================================== */}
+      {/* MAIN CARD */}
 
       <motion.div
         initial={{
           opacity: 0,
-          y: 30,
-          scale: 0.97,
+          y: 40,
+          scale: 0.96,
         }}
         animate={{
           opacity: 1,
@@ -152,404 +144,271 @@ const AdminLogin = () => {
           scale: 1,
         }}
         transition={{
-          duration: 0.6,
+          duration: 0.7,
+          ease: "easeOut",
         }}
-        className="relative z-10 w-full max-w-5xl overflow-hidden rounded-[2rem] border border-white/70 bg-white/70 shadow-2xl backdrop-blur-2xl"
+        className="relative z-10 w-full max-w-5xl bg-white/80 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden border border-white/70"
       >
-        <div className="grid lg:grid-cols-2">
+        <div className="grid grid-cols-1 md:grid-cols-2">
 
-          {/* =====================================
-              LEFT SIDE
-          ===================================== */}
+          {/* LEFT SIDE */}
 
-          <div className="relative hidden overflow-hidden bg-gradient-to-br from-[#7AACEB] via-[#8EBCEF] to-[#EF99B4] p-10 text-white lg:flex lg:flex-col lg:justify-between">
+          <div className="hidden md:flex relative bg-gradient-to-br from-[#7AACEB] via-[#C6EBFD] to-[#E0FFFA] p-10 lg:p-14 flex-col justify-center overflow-hidden">
 
-            <div className="absolute -right-20 -top-20 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
+            <motion.div
+              animate={{
+                y: [0, -15, 0],
+                x: [0, 10, 0],
+              }}
+              transition={{
+                duration: 5,
+                repeat: Infinity,
+                ease: "easeInOut",
+              }}
+              className="absolute -top-16 -right-16 w-52 h-52 bg-white/30 rounded-full"
+            />
 
-            <div className="absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-white/10 blur-3xl" />
+            <motion.div
+              animate={{
+                y: [0, 15, 0],
+                x: [0, -10, 0],
+              }}
+              transition={{
+                duration: 6,
+                repeat: Infinity,
+                ease: "easeInOut",
+              }}
+              className="absolute -bottom-20 -left-20 w-60 h-60 bg-[#EF99B4]/20 rounded-full"
+            />
 
-            <div className="relative">
+            <div className="relative z-10">
 
-              {/* Logo */}
+              {/* LOGO */}
 
-              <div className="flex items-center gap-3">
-
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/20 shadow-lg backdrop-blur-md">
-                  <FaShieldAlt className="text-xl" />
+              <motion.div
+                initial={{ opacity: 0, x: -30 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.2, duration: 0.5 }}
+                className="flex items-center gap-3 mb-9"
+              >
+                <div className="w-14 h-14 rounded-2xl bg-white shadow-lg flex items-center justify-center text-[#7AACEB]">
+                  <FaWallet className="text-2xl" />
                 </div>
 
                 <div>
-                  <h1 className="text-xl font-black">
+                  <h1 className="text-2xl font-bold text-[#374151]">
                     SpendWise
-                    <span className="text-[#FCE2DA]">.</span>
                   </h1>
-
-                  <p className="text-xs font-medium text-white/70">
-                    Administration Panel
+                  <p className="text-sm text-[#6B7280]">
+                    Student Finance
                   </p>
                 </div>
+              </motion.div>
 
-              </div>
+              {/* HEADING */}
 
-              {/* Heading */}
+              <motion.h2
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.3, duration: 0.5 }}
+                className="text-4xl lg:text-5xl font-bold text-[#374151] leading-tight mb-5"
+              >
+                Welcome
+                <span className="block text-[#EF99B4]">
+                  back!
+                </span>
+              </motion.h2>
 
-              <div className="mt-20">
+              <motion.p
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.4, duration: 0.5 }}
+                className="text-[#4B5563] text-base lg:text-lg leading-relaxed max-w-md"
+              >
+                Manage your platform, monitor student activity,
+                and keep SpendWise running smoothly.
+              </motion.p>
 
-                <p className="text-sm font-semibold text-white/70">
-                  Welcome, Administrator 👋
-                </p>
+              {/* FEATURES */}
 
-                <h2 className="mt-3 text-4xl font-black leading-tight">
-                  Manage your
-                  <br />
-                  SpendWise platform.
-                </h2>
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.5, duration: 0.5 }}
+                className="mt-8 space-y-4"
+              >
+                {[
+                  "Manage student accounts",
+                  "Monitor platform activity",
+                  "Manage announcements",
+                ].map((item) => (
+                  <div key={item} className="flex items-center gap-3">
+                    <div className="w-7 h-7 rounded-full bg-white/80 flex items-center justify-center text-[#6FCF97]">
+                      <FaCheckCircle className="text-sm" />
+                    </div>
 
-                <p className="mt-5 max-w-md text-sm leading-7 text-white/75">
-                  Monitor users, analyze financial activity,
-                  and keep the SpendWise experience running
-                  smoothly from one powerful dashboard.
-                </p>
-
-              </div>
-
-              {/* Features */}
-
-              <div className="mt-10 space-y-4">
-
-                {/* User Management */}
-
-                <div className="flex items-center gap-4">
-
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15">
-                    <FaUsers />
+                    <span className="text-[#374151] font-medium">
+                      {item}
+                    </span>
                   </div>
-
-                  <div>
-                    <p className="font-bold">
-                      User Management
-                    </p>
-
-                    <p className="text-xs text-white/60">
-                      Monitor registered users
-                    </p>
-                  </div>
-
-                </div>
-
-                {/* Financial Analytics */}
-
-                <div className="flex items-center gap-4">
-
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15">
-                    <FaChartLine />
-                  </div>
-
-                  <div>
-                    <p className="font-bold">
-                      Financial Analytics
-                    </p>
-
-                    <p className="text-xs text-white/60">
-                      Understand platform activity
-                    </p>
-                  </div>
-
-                </div>
-
-                {/* Smart Reports */}
-
-                <div className="flex items-center gap-4">
-
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15">
-                    <FaWallet />
-                  </div>
-
-                  <div>
-                    <p className="font-bold">
-                      Smart Reports
-                    </p>
-
-                    <p className="text-xs text-white/60">
-                      View financial insights
-                    </p>
-                  </div>
-
-                </div>
-
-              </div>
-
+                ))}
+              </motion.div>
             </div>
-
-            <p className="relative text-xs text-white/50">
-              SpendWise Admin • Secure Management
-            </p>
-
           </div>
 
-          {/* =====================================
-              RIGHT SIDE - LOGIN FORM
-          ===================================== */}
+          {/* RIGHT SIDE - ADMIN LOGIN */}
 
-          <div className="p-6 sm:p-10 lg:p-12">
+          <div className="p-6 sm:p-8 md:p-10 lg:p-14 flex flex-col justify-center">
 
-            {/* Mobile Logo */}
+            {/* MOBILE LOGO */}
 
-            <div className="mb-8 flex items-center gap-3 lg:hidden">
-
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#7AACEB] to-[#EF99B4] text-white shadow-lg">
-                <FaShieldAlt />
+            <motion.div
+              initial={{ opacity: 0, y: -15 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="flex md:hidden items-center justify-center gap-3 mb-7"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#E0FFFA] flex items-center justify-center text-[#7AACEB]">
+                <FaWallet className="text-xl" />
               </div>
 
               <div>
-
-                <h1 className="text-xl font-black text-[#374151]">
+                <h1 className="text-xl font-bold text-[#374151]">
                   SpendWise
-                  <span className="text-[#EF99B4]">.</span>
                 </h1>
-
-                <p className="text-xs text-[#9CA3AF]">
-                  Admin Panel
+                <p className="text-xs text-[#6B7280]">
+                  Student Finance
                 </p>
-
               </div>
+            </motion.div>
 
-            </div>
+            {/* HEADING */}
 
-            {/* Heading */}
-
-            <div className="mb-8">
-
-              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E0FFFA] text-xl text-[#7AACEB] shadow-sm">
-                <FaShieldAlt />
-              </div>
-
-              <p className="text-sm font-semibold text-[#7AACEB]">
-                Administrator Access
-              </p>
-
-              <h2 className="mt-2 text-3xl font-black text-[#374151]">
-                Welcome back
-                <span className="text-[#EF99B4]">!</span>
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.2 }}
+              className="mb-7 text-center"
+            >
+              <h2 className="text-3xl font-bold text-[#374151]">
+                Admin Login
               </h2>
 
-              <p className="mt-2 text-sm leading-6 text-[#6B7280]">
-                Sign in to access the SpendWise administration
-                dashboard.
+              <p className="text-[#6B7280] mt-2">
+                Welcome back! Please enter your admin credentials.
               </p>
+            </motion.div>
 
-            </div>
-
-            {/* =====================================
-                Error Message
-            ===================================== */}
+            {/* ERROR */}
 
             {error && (
               <motion.div
-                initial={{
-                  opacity: 0,
-                  y: -10,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
-                className="mb-5 rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-semibold text-red-500"
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mb-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm"
               >
                 {error}
               </motion.div>
             )}
 
-            {/* =====================================
-                Login Form
-            ===================================== */}
+            {/* SUCCESS */}
+
+            {success && (
+              <motion.div
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mb-5 p-3.5 rounded-xl bg-green-50 border border-green-200 text-green-600 text-sm"
+              >
+                {success}
+              </motion.div>
+            )}
+
+            {/* LOGIN FORM */}
 
             <form
               onSubmit={handleSubmit}
+              autoComplete="on"
               className="space-y-5"
             >
-
-              {/* Email */}
-
               <div>
-
                 <label
                   htmlFor="admin-email"
-                  className="mb-2 block text-sm font-bold text-[#374151]"
+                  className="block text-sm font-semibold text-[#374151] mb-2"
                 >
-                  Admin Email
+                  Admin Email Address
                 </label>
 
                 <div className="relative">
-
-                  <FaEnvelope className="absolute left-4 top-1/2 -translate-y-1/2 text-[#9CA3AF]" />
+                  <FaEnvelope className="absolute left-4 top-1/2 -translate-y-1/2 text-[#7AACEB]" />
 
                   <input
                     id="admin-email"
                     type="email"
-                    value={email}
-                    onChange={(event) => {
-                      setEmail(event.target.value);
-                      setError("");
-                    }}
-                    placeholder="admin@spendwise.com"
-                    autoComplete="email"
-                    disabled={loading}
-                    className="w-full rounded-2xl border border-[#E5E7EB] bg-white/80 py-3.5 pl-11 pr-4 text-sm font-medium text-[#374151] outline-none placeholder:text-[#B0B7C3] focus:border-[#7AACEB] focus:ring-4 focus:ring-[#C6EBFD]/50 disabled:cursor-not-allowed disabled:opacity-70"
+                    name="email"
+                    value={formData.email}
+                    onChange={handleChange}
+                    placeholder="Enter admin email"
+                    autoComplete="username"
+                    inputMode="email"
+                    disabled={isLoading}
+                    className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-[#C6EBFD] bg-white focus:outline-none focus:ring-2 focus:ring-[#7AACEB]/40 focus:border-[#7AACEB] text-[#374151] placeholder:text-[#9CA3AF] disabled:opacity-60"
                   />
-
                 </div>
-
               </div>
 
-              {/* Password */}
-
               <div>
-
                 <label
                   htmlFor="admin-password"
-                  className="mb-2 block text-sm font-bold text-[#374151]"
+                  className="block text-sm font-semibold text-[#374151] mb-2"
                 >
                   Password
                 </label>
 
                 <div className="relative">
-
-                  <FaLock className="absolute left-4 top-1/2 -translate-y-1/2 text-[#9CA3AF]" />
+                  <FaLock className="absolute left-4 top-1/2 -translate-y-1/2 text-[#7AACEB]" />
 
                   <input
                     id="admin-password"
-                    type={
-                      showPassword
-                        ? "text"
-                        : "password"
-                    }
-                    value={password}
-                    onChange={(event) => {
-                      setPassword(event.target.value);
-                      setError("");
-                    }}
+                    type={showPassword ? "text" : "password"}
+                    name="password"
+                    value={formData.password}
+                    onChange={handleChange}
                     placeholder="Enter admin password"
                     autoComplete="current-password"
-                    disabled={loading}
-                    className="w-full rounded-2xl border border-[#E5E7EB] bg-white/80 py-3.5 pl-11 pr-12 text-sm font-medium text-[#374151] outline-none placeholder:text-[#B0B7C3] focus:border-[#7AACEB] focus:ring-4 focus:ring-[#C6EBFD]/50 disabled:cursor-not-allowed disabled:opacity-70"
+                    disabled={isLoading}
+                    className="w-full pl-11 pr-12 py-3.5 rounded-xl border border-[#C6EBFD] bg-white focus:outline-none focus:ring-2 focus:ring-[#7AACEB]/40 focus:border-[#7AACEB] text-[#374151] placeholder:text-[#9CA3AF] disabled:opacity-60"
                   />
 
                   <button
                     type="button"
                     onClick={() =>
-                      setShowPassword(
-                        (value) => !value
-                      )
+                      setShowPassword((previous) => !previous)
                     }
-                    disabled={loading}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-[#9CA3AF] transition hover:text-[#7AACEB] disabled:cursor-not-allowed"
+                    className="absolute right-4 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#7AACEB]"
                     aria-label={
-                      showPassword
-                        ? "Hide password"
-                        : "Show password"
+                      showPassword ? "Hide password" : "Show password"
                     }
                   >
-                    {showPassword ? (
-                      <FaEyeSlash />
-                    ) : (
-                      <FaEye />
-                    )}
+                    {showPassword ? <FaEyeSlash /> : <FaEye />}
                   </button>
-
                 </div>
-
               </div>
 
-              {/* Login Button */}
+              {/* LOGIN BUTTON */}
 
               <motion.button
                 type="submit"
-                disabled={loading}
-                whileHover={{
-                  scale: loading ? 1 : 1.02,
-                }}
-                whileTap={{
-                  scale: loading ? 1 : 0.98,
-                }}
-                className="flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-[#7AACEB] to-[#EF99B4] px-5 py-4 text-sm font-black text-white shadow-lg shadow-[#7AACEB]/20 transition disabled:cursor-not-allowed disabled:opacity-70"
+                disabled={isLoading}
+                whileHover={{ scale: isLoading ? 1 : 1.02 }}
+                whileTap={{ scale: isLoading ? 1 : 0.98 }}
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#7AACEB] to-[#EF99B4] text-white font-semibold shadow-lg shadow-[#7AACEB]/20 hover:shadow-xl disabled:opacity-70 disabled:cursor-not-allowed"
               >
-
-                {loading ? (
-                  <>
-                    <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-
-                    Signing in...
-                  </>
-                ) : (
-                  <>
-                    Sign in to Admin
-
-                    <FaArrowRight />
-                  </>
-                )}
-
+                {isLoading ? "Logging in..." : "Login as Admin"}
               </motion.button>
-
             </form>
 
-            {/* =====================================
-                Demo Credentials
-            ===================================== */}
-
-            <div className="mt-7 rounded-2xl border border-[#C6EBFD] bg-[#E0FFFA]/70 p-4">
-
-              <div className="flex items-start gap-3">
-
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#7AACEB] shadow-sm">
-                  <FaLock className="text-sm" />
-                </div>
-
-                <div>
-
-                  <p className="text-xs font-black text-[#374151]">
-                    Demo Admin Credentials
-                  </p>
-
-                  <p className="mt-1 text-xs text-[#6B7280]">
-                    Email:{" "}
-                    <span className="font-bold text-[#374151]">
-                      admin@spendwise.com
-                    </span>
-                  </p>
-
-                  <p className="mt-1 text-xs text-[#6B7280]">
-                    Password:{" "}
-                    <span className="font-bold text-[#374151]">
-                      admin123
-                    </span>
-                  </p>
-
-                </div>
-
-              </div>
-
-            </div>
-
-            {/* =====================================
-                Security Note
-            ===================================== */}
-
-            <div className="mt-6 flex items-center justify-center gap-2 text-center text-[11px] text-[#9CA3AF]">
-
-              <FaShieldAlt />
-
-              <span>
-                Authorized administrators only
-              </span>
-
-            </div>
-
           </div>
-
         </div>
       </motion.div>
-
     </div>
   );
 };

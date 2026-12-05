@@ -1,19 +1,20 @@
-import { useState } from "react";
+
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 
 import {
-    FaMoneyBillWave,
-    FaWallet,
-    FaPiggyBank,
-    FaGraduationCap,
-    FaBriefcase,
-    FaUsers,
-    FaGift,
-    FaPlus,
-    FaCheckCircle,
-    FaArrowUp,
-    FaChartLine,
-  } from "react-icons/fa";
+  FaMoneyBillWave,
+  FaWallet,
+  FaPiggyBank,
+  FaGraduationCap,
+  FaBriefcase,
+  FaUsers,
+  FaGift,
+  FaPlus,
+  FaCheckCircle,
+  FaArrowUp,
+  FaChartLine,
+} from "react-icons/fa";
 
 import { useAuth } from "../../context/AuthContext";
 import { useExpenses } from "../../context/ExpenseContext";
@@ -22,21 +23,53 @@ const Income = () => {
   const { user } = useAuth();
 
   const {
+    loadingData,
     monthlyIncome,
-    updateMonthlyIncome,
+    incomeSource,
+    updateIncomeDetails,
     totalExpenses,
+    monthlyExpenses,
     currentSavings,
   } = useExpenses();
 
-  const [income, setIncome] = useState(
-    monthlyIncome ? String(monthlyIncome) : ""
-  );
-
+  const [income, setIncome] = useState("");
   const [source, setSource] = useState("Parents / Family");
 
   const [saved, setSaved] = useState(false);
-
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  const savedTimerRef = useRef(null);
+
+  // =========================================
+  // SYNC VALUES AFTER MONGODB DATA LOADS
+  // =========================================
+
+  useEffect(() => {
+    if (loadingData) return;
+
+    setIncome(
+      monthlyIncome > 0 ? String(monthlyIncome) : ""
+    );
+
+    setSource(incomeSource || "Parents / Family");
+  }, [loadingData, monthlyIncome, incomeSource]);
+
+  // =========================================
+  // CLEANUP SUCCESS MESSAGE TIMER
+  // =========================================
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current) {
+        clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  // =========================================
+  // INCOME SOURCES
+  // =========================================
 
   const incomeSources = [
     {
@@ -69,6 +102,10 @@ const Income = () => {
     },
   ];
 
+  // =========================================
+  // FORMAT CURRENCY
+  // =========================================
+
   const formatCurrency = (amount) => {
     return new Intl.NumberFormat("en-IN", {
       style: "currency",
@@ -77,31 +114,84 @@ const Income = () => {
     }).format(Number(amount) || 0);
   };
 
-  const handleSaveIncome = (event) => {
+  // =========================================
+  // SAVE INCOME AND SOURCE TO MONGODB
+  // =========================================
+
+  const handleSaveIncome = async (event) => {
     event.preventDefault();
+
+    if (saving || loadingData) return;
 
     const numericIncome = Number(income);
 
-    if (!income || numericIncome <= 0) {
+    if (
+      income.trim() === "" ||
+      !Number.isFinite(numericIncome) ||
+      numericIncome <= 0
+    ) {
       setError("Please enter a valid monthly income.");
       setSaved(false);
       return;
     }
 
-    updateMonthlyIncome(numericIncome);
-
+    setSaving(true);
     setError("");
-    setSaved(true);
+    setSaved(false);
 
-    setTimeout(() => {
+    if (savedTimerRef.current) {
+      clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = null;
+    }
+
+    try {
+      const result = await updateIncomeDetails(
+        numericIncome,
+        source
+      );
+
+      if (!result?.success) {
+        setError(
+          result?.message ||
+            "Unable to update income details. Please try again."
+        );
+        return;
+      }
+
+      setError("");
+      setSaved(true);
+
+      savedTimerRef.current = setTimeout(() => {
+        setSaved(false);
+        savedTimerRef.current = null;
+      }, 3000);
+    } catch (saveError) {
+      console.error("Income page saving error:", saveError);
+
+      setError(
+        saveError.message ||
+          "Unable to save income details. Please try again."
+      );
+
       setSaved(false);
-    }, 3000);
+    } finally {
+      setSaving(false);
+    }
   };
+
+  // =========================================
+  // MONTHLY EXPENSE PERCENTAGE
+  // =========================================
 
   const expensePercentage =
     monthlyIncome > 0
-      ? Math.min((totalExpenses / monthlyIncome) * 100, 100)
+      ? (monthlyExpenses / monthlyIncome) * 100
       : 0;
+
+  const progressWidth = Math.min(
+    Math.max(expensePercentage, 0),
+    100
+  );
 
   return (
     <div className="mx-auto w-full max-w-7xl py-6">
@@ -116,7 +206,6 @@ const Income = () => {
         transition={{ duration: 0.6 }}
         className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-[#7AACEB] via-[#9D8FE8] to-[#EF99B4] p-6 text-white shadow-xl sm:p-8"
       >
-
         <motion.div
           animate={{
             scale: [1, 1.15, 1],
@@ -144,13 +233,10 @@ const Income = () => {
         />
 
         <div className="relative z-10">
-
           <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
 
             <div>
-
               <div className="mb-3 flex items-center gap-2">
-
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20">
                   <FaMoneyBillWave />
                 </div>
@@ -158,7 +244,6 @@ const Income = () => {
                 <span className="text-xs font-bold uppercase tracking-[0.18em] text-white/70">
                   Income Manager
                 </span>
-
               </div>
 
               <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
@@ -167,16 +252,13 @@ const Income = () => {
 
               <p className="mt-2 max-w-xl text-sm leading-6 text-white/75">
                 Hi {user?.name || "there"}! Tell SpendWise how much
-                money you receive each month so we can help you plan
-                your spending better.
+                money you receive each month so we can help you
+                understand your spending and savings.
               </p>
-
             </div>
 
             <motion.div
-              animate={{
-                y: [0, -7, 0],
-              }}
+              animate={{ y: [0, -7, 0] }}
               transition={{
                 duration: 3,
                 repeat: Infinity,
@@ -185,16 +267,12 @@ const Income = () => {
             >
               💵
             </motion.div>
-
           </div>
 
-
           <div className="mt-7 inline-flex items-center gap-3 rounded-2xl border border-white/20 bg-white/10 px-5 py-3 backdrop-blur-md">
-
             <FaWallet className="text-white/80" />
 
             <div>
-
               <p className="text-[10px] uppercase tracking-wider text-white/60">
                 Current Monthly Income
               </p>
@@ -202,15 +280,10 @@ const Income = () => {
               <p className="text-xl font-extrabold">
                 {formatCurrency(monthlyIncome)}
               </p>
-
             </div>
-
           </div>
-
         </div>
-
       </motion.section>
-
 
       {/* =========================================
           SUMMARY CARDS
@@ -225,7 +298,6 @@ const Income = () => {
           whileHover={{ y: -5 }}
           className="rounded-[26px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl"
         >
-
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#C6EBFD] text-[#4F8FD8]">
             <FaMoneyBillWave />
           </div>
@@ -237,9 +309,7 @@ const Income = () => {
           <p className="mt-1 text-2xl font-extrabold text-[#374151]">
             {formatCurrency(monthlyIncome)}
           </p>
-
         </motion.div>
-
 
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -248,21 +318,18 @@ const Income = () => {
           whileHover={{ y: -5 }}
           className="rounded-[26px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl"
         >
-
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FCE2DA] text-[#EF99B4]">
             <FaArrowUp />
           </div>
 
           <p className="mt-5 text-xs font-medium text-[#9CA3AF]">
-            Total Expenses
+            Total Expenses (All Time)
           </p>
 
           <p className="mt-1 text-2xl font-extrabold text-[#374151]">
             {formatCurrency(totalExpenses)}
           </p>
-
         </motion.div>
-
 
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -271,7 +338,6 @@ const Income = () => {
           whileHover={{ y: -5 }}
           className="rounded-[26px] border border-white/80 bg-white/70 p-5 shadow-lg backdrop-blur-xl"
         >
-
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E0FFFA] text-[#4CAF91]">
             <FaPiggyBank />
           </div>
@@ -283,11 +349,8 @@ const Income = () => {
           <p className="mt-1 text-2xl font-extrabold text-[#374151]">
             {formatCurrency(currentSavings)}
           </p>
-
         </motion.div>
-
       </section>
-
 
       {/* =========================================
           MAIN CONTENT
@@ -305,15 +368,12 @@ const Income = () => {
           transition={{ delay: 0.4 }}
           className="rounded-[28px] border border-white/80 bg-white/75 p-5 shadow-lg backdrop-blur-xl sm:p-7"
         >
-
           <div className="mb-6 flex items-center gap-3">
-
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E0FFFA] text-[#4CAF91]">
               <FaPlus />
             </div>
 
             <div>
-
               <h2 className="text-xl font-extrabold text-[#374151]">
                 Set Monthly Income
               </h2>
@@ -321,11 +381,8 @@ const Income = () => {
               <p className="text-xs text-[#9CA3AF]">
                 Update the amount you receive every month.
               </p>
-
             </div>
-
           </div>
-
 
           <form onSubmit={handleSaveIncome}>
 
@@ -334,7 +391,6 @@ const Income = () => {
             </label>
 
             <div className="relative">
-
               <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg font-extrabold text-[#7AACEB]">
                 ₹
               </span>
@@ -350,32 +406,25 @@ const Income = () => {
                 placeholder="Example: 10000"
                 min="1"
                 step="1"
-                className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-4 py-4 pl-10 text-lg font-bold text-[#374151] outline-none focus:border-[#7AACEB] focus:ring-4 focus:ring-[#7AACEB]/10"
+                disabled={loadingData || saving}
+                className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-4 py-4 pl-10 text-lg font-bold text-[#374151] outline-none focus:border-[#7AACEB] focus:ring-4 focus:ring-[#7AACEB]/10 disabled:cursor-wait disabled:opacity-60"
               />
-
             </div>
-
 
             <p className="mt-2 text-[11px] text-[#9CA3AF]">
               Enter the total amount you expect to receive during a
               typical month.
             </p>
 
-
             <div className="mt-6">
-
               <label className="mb-3 block text-xs font-bold text-[#6B7280]">
                 Main Income Source
               </label>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-
                 {incomeSources.map((item) => {
-
                   const Icon = item.icon;
-
-                  const selected =
-                    source === item.name;
+                  const selected = source === item.name;
 
                   return (
                     <motion.button
@@ -383,14 +432,18 @@ const Income = () => {
                       type="button"
                       whileHover={{ y: -2 }}
                       whileTap={{ scale: 0.98 }}
-                      onClick={() => setSource(item.name)}
-                      className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition-all ${
+                      disabled={loadingData || saving}
+                      onClick={() => {
+                        setSource(item.name);
+                        setSaved(false);
+                        setError("");
+                      }}
+                      className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition-all disabled:cursor-wait disabled:opacity-60 ${
                         selected
                           ? "border-[#7AACEB] bg-[#C6EBFD]/40 shadow-sm"
                           : "border-[#E5E7EB] bg-white hover:border-[#C6EBFD]"
                       }`}
                     >
-
                       <div
                         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
                         style={{
@@ -402,7 +455,6 @@ const Income = () => {
                       </div>
 
                       <div className="min-w-0 flex-1">
-
                         <p className="text-xs font-extrabold text-[#374151]">
                           {item.name}
                         </p>
@@ -410,21 +462,16 @@ const Income = () => {
                         <p className="mt-0.5 text-[10px] leading-4 text-[#9CA3AF]">
                           {item.description}
                         </p>
-
                       </div>
 
                       {selected && (
                         <FaCheckCircle className="shrink-0 text-[#7AACEB]" />
                       )}
-
                     </motion.button>
                   );
                 })}
-
               </div>
-
             </div>
-
 
             {error && (
               <motion.div
@@ -436,7 +483,6 @@ const Income = () => {
               </motion.div>
             )}
 
-
             {saved && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.97 }}
@@ -444,36 +490,36 @@ const Income = () => {
                 className="mt-5 flex items-center gap-2 rounded-2xl border border-[#6FCF97]/30 bg-[#E0FFFA] px-4 py-3 text-xs font-bold text-[#4CAF91]"
               >
                 <FaCheckCircle />
-                Monthly income updated successfully!
+                Income details saved successfully!
               </motion.div>
             )}
 
-
             <motion.button
-              whileHover={{
-                scale: 1.02,
-                y: -2,
-              }}
-              whileTap={{
-                scale: 0.97,
-              }}
+              whileHover={{ scale: saving ? 1 : 1.02, y: saving ? 0 : -2 }}
+              whileTap={{ scale: saving ? 1 : 0.97 }}
               type="submit"
-              className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#7AACEB] to-[#9D8FE8] px-5 py-4 text-sm font-extrabold text-white shadow-lg"
+              disabled={loadingData || saving}
+              className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#7AACEB] to-[#9D8FE8] px-5 py-4 text-sm font-extrabold text-white shadow-lg disabled:cursor-wait disabled:opacity-60"
             >
-
-              <FaWallet />
-
-              Save Monthly Income
-
+              {saving ? (
+                <>
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                  Saving to MongoDB...
+                </>
+              ) : loadingData ? (
+                "Loading Financial Data..."
+              ) : (
+                <>
+                  <FaWallet />
+                  Save Income Details
+                </>
+              )}
             </motion.button>
-
           </form>
-
         </motion.section>
 
-
         {/* =====================================
-            INCOME BREAKDOWN / INFO
+            MONEY OVERVIEW
         ====================================== */}
 
         <motion.section
@@ -482,65 +528,50 @@ const Income = () => {
           transition={{ delay: 0.5 }}
           className="rounded-[28px] border border-white/80 bg-white/75 p-5 shadow-lg backdrop-blur-xl sm:p-7"
         >
-
           <div className="flex items-center gap-3">
-
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FCE2DA] text-[#EF99B4]">
               <FaChartLine />
             </div>
 
             <div>
-
               <h2 className="text-xl font-extrabold text-[#374151]">
                 Money Overview
               </h2>
 
               <p className="text-xs text-[#9CA3AF]">
-                How your income is being used.
+                How your income is being used this month.
               </p>
-
             </div>
-
           </div>
 
-
           <div className="mt-7">
-
             <div className="flex items-end justify-between">
-
               <div>
-
                 <p className="text-xs text-[#9CA3AF]">
-                  Income used for expenses
+                  Monthly income used
                 </p>
 
                 <p className="mt-1 text-3xl font-extrabold text-[#374151]">
                   {Math.round(expensePercentage)}%
                 </p>
-
               </div>
 
               <div className="text-right">
-
                 <p className="text-[10px] text-[#9CA3AF]">
-                  Spent
+                  This Month
                 </p>
 
                 <p className="text-sm font-extrabold text-[#374151]">
-                  {formatCurrency(totalExpenses)}
+                  {formatCurrency(monthlyExpenses)}
                 </p>
-
               </div>
-
             </div>
 
-
             <div className="mt-4 h-4 overflow-hidden rounded-full bg-[#F1F5F9]">
-
               <motion.div
                 initial={{ width: 0 }}
                 animate={{
-                  width: `${expensePercentage}%`,
+                  width: `${progressWidth}%`,
                 }}
                 transition={{
                   duration: 1.2,
@@ -554,18 +585,24 @@ const Income = () => {
                     : "bg-gradient-to-r from-[#7AACEB] to-[#9D8FE8]"
                 }`}
               />
-
             </div>
 
+            {monthlyIncome <= 0 && (
+              <p className="mt-2 text-[10px] text-[#9CA3AF]">
+                Add your monthly income to see your spending percentage.
+              </p>
+            )}
+
+            {expensePercentage > 100 && (
+              <p className="mt-2 text-[11px] font-semibold text-[#C85D7B]">
+                Your monthly expenses are higher than your monthly income.
+              </p>
+            )}
           </div>
 
-
           <div className="mt-8 space-y-3">
-
             <div className="flex items-center justify-between rounded-2xl bg-[#E0FFFA] p-4">
-
               <div className="flex items-center gap-3">
-
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#4CAF91]">
                   <FaPiggyBank />
                 </div>
@@ -573,41 +610,47 @@ const Income = () => {
                 <span className="text-xs font-bold text-[#374151]">
                   Available Savings
                 </span>
-
               </div>
 
               <span className="text-sm font-extrabold text-[#4CAF91]">
                 {formatCurrency(currentSavings)}
               </span>
-
             </div>
 
-
-            <div className="flex items-center justify-between rounded-2xl bg-[#FCE2DA] p-4">
-
+            <div className="flex items-center justify-between rounded-2xl bg-[#C6EBFD]/50 p-4">
               <div className="flex items-center gap-3">
-
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#EF99B4]">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#4F8FD8]">
                   <FaArrowUp />
                 </div>
 
                 <span className="text-xs font-bold text-[#374151]">
-                  Total Expenses
+                  This Month's Expenses
                 </span>
+              </div>
 
+              <span className="text-sm font-extrabold text-[#4F8FD8]">
+                {formatCurrency(monthlyExpenses)}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl bg-[#FCE2DA] p-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#EF99B4]">
+                  <FaMoneyBillWave />
+                </div>
+
+                <span className="text-xs font-bold text-[#374151]">
+                  All-Time Expenses
+                </span>
               </div>
 
               <span className="text-sm font-extrabold text-[#EF99B4]">
                 {formatCurrency(totalExpenses)}
               </span>
-
             </div>
-
           </div>
 
-
           <div className="mt-6 rounded-2xl bg-gradient-to-r from-[#C6EBFD] to-[#E0FFFA] p-4">
-
             <p className="text-xs font-bold text-[#374151]">
               💡 Smart Tip
             </p>
@@ -617,13 +660,9 @@ const Income = () => {
               income. This gives you more room for savings and
               unexpected expenses.
             </p>
-
           </div>
-
         </motion.section>
-
       </div>
-
 
       {/* =========================================
           BOTTOM MESSAGE
@@ -643,11 +682,8 @@ const Income = () => {
         }}
         className="mt-6 overflow-hidden rounded-[28px] border border-white/80 bg-gradient-to-r from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] p-6 shadow-lg"
       >
-
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-
           <div>
-
             <p className="text-xs font-bold uppercase tracking-wider text-[#7AACEB]">
               Selected Income Source
             </p>
@@ -657,20 +693,16 @@ const Income = () => {
             </h3>
 
             <p className="mt-1 text-xs text-[#6B7280]">
-              SpendWise will use your monthly income to calculate
-              your budget, savings and spending progress.
+              Your income details are saved to your SpendWise
+              account and will be available when you log in again.
             </p>
-
           </div>
 
           <div className="text-4xl">
             🌱
           </div>
-
         </div>
-
       </motion.section>
-
     </div>
   );
 };
