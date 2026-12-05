@@ -65,6 +65,8 @@ const GoogleLoginButton = ({ onSuccess, onError }) => {
       if (!googleInitialized) {
         window.google.accounts.id.initialize({
           client_id: clientId,
+          use_fedcm_for_button: true,
+          itp_support: true,
           callback: (response) => {
             activeGoogleCallback?.(response);
           },
