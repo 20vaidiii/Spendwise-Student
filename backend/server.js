@@ -1,7 +1,11 @@
 const dns = require("dns");
-dns.setServers(["8.8.8.8", "1.1.1.1"]);
+const path = require("path");
 
-require("dotenv").config();
+if (!process.env.VERCEL) {
+  dns.setServers(["8.8.8.8", "1.1.1.1"]);
+}
+
+require("dotenv").config({ path: path.join(__dirname, ".env") });
 
 const express = require("express");
 const jwt = require("jsonwebtoken");
@@ -38,6 +42,9 @@ const aiRoutes = require("./routes/aiRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 5001;
+
+app.set("trust proxy", 1);
+
 // ==========================================
 // CORS CONFIGURATION
 // ==========================================
@@ -46,11 +53,16 @@ app.use((req, res, next) => {
   const allowedOrigins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-  ];
+    process.env.FRONTEND_URL,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+  ].filter(Boolean);
 
   const origin = req.headers.origin;
 
-  if (allowedOrigins.includes(origin)) {
+  if (
+    origin &&
+    (allowedOrigins.includes(origin) || origin.endsWith(".vercel.app"))
+  ) {
     res.setHeader("Access-Control-Allow-Origin", origin);
   }
 
@@ -82,6 +94,35 @@ app.use(express.urlencoded({ extended: true }));
 app.use((req, res, next) => {
   console.log(`${new Date().toISOString()} ${req.method} ${req.url}`);
   next();
+});
+
+let initPromise = null;
+
+const ensureInitialized = () => {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await connectDB();
+      await initializeAdmin();
+    })().catch((error) => {
+      initPromise = null;
+      throw error;
+    });
+  }
+
+  return initPromise;
+};
+
+app.use(async (req, res, next) => {
+  try {
+    await ensureInitialized();
+    next();
+  } catch (error) {
+    console.error("Server initialization error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Database connection failed.",
+    });
+  }
 });
 
 
@@ -3841,9 +3882,7 @@ app.use((req, res) => {
 
 const startServer = async () => {
   try {
-    await connectDB();
-
-    await initializeAdmin();
+    await ensureInitialized();
 
     const PORT = process.env.PORT || 5001;
 
@@ -3856,4 +3895,8 @@ const startServer = async () => {
   }
 };
 
-startServer();
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = app;

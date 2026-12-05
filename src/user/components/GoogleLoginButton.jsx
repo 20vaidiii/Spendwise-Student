@@ -23,7 +23,7 @@ const GoogleLoginButton = ({ onSuccess, onError }) => {
   useEffect(() => {
     let isMounted = true;
 
-    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
 
     if (!clientId) {
       onErrorRef.current?.(
