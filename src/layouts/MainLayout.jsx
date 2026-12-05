@@ -24,13 +24,13 @@ const MainLayout = () => {
         onClose={closeSidebar}
       />
 
-      <div className="min-h-screen lg:ml-[270px]">
+      <div className="min-h-dvh lg:ml-[270px]">
 
         <Navbar
           onMenuClick={openSidebar}
         />
 
-        <main className="min-h-[calc(100vh-65px)] px-4 pb-8 sm:px-6 lg:px-8">
+        <main className="min-h-[calc(100dvh-65px)] px-4 pb-8 sm:px-6 lg:px-8">
           <Outlet />
         </main>
 

@@ -156,7 +156,7 @@ const Contact = () => {
     "block w-full rounded-xl border border-[#DCE5F4] bg-[#FAFCFF] px-4 py-3.5 text-sm text-[#29466B] outline-none transition placeholder:text-[#8999B1] focus:border-[#7AACEB] focus:bg-white focus:ring-4 focus:ring-[#C6EBFD]/50";
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-gradient-to-br from-[#E0FFFA] via-[#F8FAFF] to-[#FCE2DA]">
+    <div className="min-h-dvh w-full overflow-x-clip bg-gradient-to-br from-[#E0FFFA] via-[#F8FAFF] to-[#FCE2DA]">
       <Navbar />
 
       <main className="mx-auto w-full max-w-[1600px] px-4 pb-8 pt-7 sm:px-5 md:px-8 lg:px-10">

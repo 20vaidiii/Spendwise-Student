@@ -608,7 +608,7 @@ const AdminNavbar = ({ onMenuClick }) => {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -10, scale: 0.98 }}
                   transition={{ duration: 0.2 }}
-                  className="absolute right-0 top-14 z-50 w-[340px] max-w-[calc(100vw-24px)] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
+                  className="fixed left-3 right-3 top-[78px] z-50 mx-auto max-w-[400px] max-h-[calc(100dvh-94px)] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl md:absolute md:left-auto md:right-0 md:top-14 md:mx-0 md:w-[340px] md:max-w-none"
                 >
 
                   {/* HEADER */}
@@ -644,7 +644,7 @@ const AdminNavbar = ({ onMenuClick }) => {
 
                   {/* CONTENT */}
 
-                  <div className="max-h-[420px] overflow-y-auto">
+                  <div className="max-h-[min(420px,calc(100dvh-240px))] overflow-y-auto overscroll-contain">
                     {!settings.notifications ? (
                       <div className="px-6 py-10 text-center">
                         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">

@@ -386,17 +386,19 @@ const Navbar = ({ onMenuClick }) => {
 
         <div className="flex min-w-0 items-center gap-3">
 
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.9 }}
-            onClick={onMenuClick}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E8F1FC] bg-white/90 text-[#4773A9] shadow-sm transition hover:bg-[#EAF4FF] lg:hidden"
-            aria-label="Open menu"
-          >
-            <FaBars />
-          </motion.button>
+          {onMenuClick && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.9 }}
+              onClick={onMenuClick}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E8F1FC] bg-white/90 text-[#4773A9] shadow-sm transition hover:bg-[#EAF4FF] lg:hidden"
+              aria-label="Open menu"
+            >
+              <FaBars />
+            </motion.button>
+          )}
 
-          <div className="hidden sm:block">
+          <div className={onMenuClick ? "hidden sm:block" : "block"}>
             <p className="text-xs font-medium tracking-wide text-[#9CA3AF]">
               Personal Finance
             </p>
@@ -480,7 +482,7 @@ const Navbar = ({ onMenuClick }) => {
                     scale: 0.96,
                   }}
                   transition={{ duration: 0.2 }}
-                  className="absolute right-0 mt-3 w-[min(380px,calc(100vw-24px))] max-h-[calc(100vh-90px)] overflow-hidden rounded-2xl border border-white/80 bg-white/95 shadow-2xl backdrop-blur-xl"
+                  className="fixed left-3 right-3 top-[68px] z-50 mx-auto max-w-[420px] max-h-[calc(100dvh-84px)] overflow-hidden rounded-2xl border border-white/80 bg-white/95 shadow-2xl backdrop-blur-xl md:absolute md:left-auto md:right-0 md:top-full md:mx-0 md:mt-3 md:w-[380px] md:max-w-none"
                 >
 
                   {/* HEADER */}
@@ -549,7 +551,7 @@ const Navbar = ({ onMenuClick }) => {
 
                   {/* NOTIFICATION LIST */}
 
-                  <div className="max-h-[min(390px,calc(100vh-230px))] overflow-y-auto overscroll-contain p-2">
+                  <div className="max-h-[min(390px,calc(100dvh-230px))] overflow-y-auto overscroll-contain p-2">
 
                     {loadingNotifications && notifications.length === 0 ? (
                       <div className="py-10 text-center">

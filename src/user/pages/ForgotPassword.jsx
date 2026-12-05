@@ -170,7 +170,7 @@ const ForgotPassword = () => {
   };
 
   return (
-    <div className="relative min-h-screen w-full bg-gradient-to-br from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] flex items-center justify-center px-4 py-10 overflow-hidden">
+    <div className="relative min-h-dvh w-full bg-gradient-to-br from-[#FCE2DA] via-[#E0FFFA] to-[#C6EBFD] flex items-center justify-center px-4 py-10 overflow-x-clip overflow-y-auto">
 
       {/* BACKGROUND DECORATIONS */}
 
